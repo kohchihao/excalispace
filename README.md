@@ -125,6 +125,14 @@ Hiding the sidebar and focus mode slide the sidebar and header in and out
 (about 200ms) instead of snapping. With Reduce motion turned on in macOS
 settings they switch at once.
 
+On macOS the sidebar button sits on the traffic-light row, right after the
+green button, and stays in that spot whether the sidebar is open or closed
+(in full screen it moves to the corner). The app measures where macOS put the
+buttons, so it follows their size on any macOS version. To nudge it, change
+`TOGGLE_GAP`, `TOGGLE_SIZE` or `AFTER_TOGGLE` in `src/lib/windowChrome.ts`, or
+the buttons' own spot with `trafficLightPosition` (x 16, y 20) in
+`src-tauri/tauri.macos.conf.json`.
+
 **View › Theme** switches between Light, Dark and Match System (the default,
 which follows your Mac's appearance). The choice applies to the sidebar, the
 title bar and every canvas, and is remembered between launches. Excalidraw's
@@ -172,6 +180,7 @@ The sidebar search matches canvas names first, then words inside drawings
 13. `src/lib/spaces.ts`, `src/components/ColorPicker.tsx` — space colour changes and the palette.
 14. `src-tauri/src/variant.rs`, `src/lib/devVariant.ts` — Release vs Dev data folders and Copy Real Library into Dev.
 15. `src/lib/layout.ts`, "Layout animation" in `src/styles.css` — sidebar and header slide in and out; the editor re-measures when they stop.
+16. `src/lib/windowChrome.ts`, `src-tauri/src/window_chrome.rs` — macOS sidebar button lined up with the measured traffic lights.
 
 Tests: `npm test` (TypeScript) and `cargo test` in `src-tauri` (Rust).
 

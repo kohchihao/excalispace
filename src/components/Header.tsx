@@ -4,6 +4,8 @@ import type { MainView } from "../lib/store";
 import type { LibraryNode } from "../lib/types";
 import { SidebarIcon } from "./icons";
 
+const isMac = navigator.userAgent.includes("Mac");
+
 const VIEW_TITLE: Record<MainView, string> = { canvas: "", grid: "All canvases", archive: "Archive" };
 
 const SAVE_LABEL = { idle: "", saving: "Saving…", saved: "Saved to disk", error: "Couldn't save" } as const;
@@ -20,7 +22,7 @@ export function Header({ canvas, view }: { canvas: LibraryNode | undefined; view
 
   return (
     <header className={`header ${sidebarHidden ? "no-sidebar" : ""}`} data-tauri-drag-region>
-      {sidebarHidden && (
+      {sidebarHidden && !isMac && (
         <button className="icon-btn" aria-label="Show sidebar" onClick={() => useApp.getState().toggleSidebar()}>
           <SidebarIcon />
         </button>

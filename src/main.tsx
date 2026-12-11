@@ -3,9 +3,12 @@ import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { App } from "./App";
 import { appVariant } from "./lib/devVariant";
+import { initWindowChrome } from "./lib/windowChrome";
 import "./styles.css";
 
 if (navigator.userAgent.includes("Mac")) document.documentElement.classList.add("is-mac");
+// macOS: line the sidebar button up with the traffic lights.
+initWindowChrome();
 
 // On macOS the window is translucent behind the sidebar; let it show through.
 if (isTauri()) {

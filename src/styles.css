@@ -121,9 +121,21 @@ button {
   padding-right: 2px;
 }
 
-/* Room for the macOS traffic lights (overlay title bar). */
+/* macOS: the title bar row is centred on the traffic lights, and starts after
+   them and the sidebar button (--chrome-* come from src/lib/windowChrome.ts). */
 .is-mac .titlebar {
-  padding-left: 78px;
+  height: calc(var(--chrome-center, 20px) * 2);
+  padding-left: calc(var(--chrome-reserve, 118px) - 8px);
+}
+.window-toggle {
+  position: fixed;
+  z-index: 40;
+  left: var(--toggle-left, 84px);
+  top: calc(var(--chrome-center, 20px) - 13px);
+  transition: opacity var(--layout-dur) var(--layout-ease);
+}
+.window-toggle.hidden {
+  opacity: 0;
 }
 
 .icon-btn {
@@ -500,7 +512,7 @@ kbd {
   transition: padding-left var(--layout-dur) var(--layout-ease);
 }
 .is-mac .header.no-sidebar {
-  padding-left: 78px;
+  padding-left: calc(var(--chrome-reserve, 118px) - 8px);
 }
 .crumbs {
   flex: 1;

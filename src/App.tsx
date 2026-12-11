@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CanvasView, flushScenes } from "./components/CanvasView";
 import { Header } from "./components/Header";
+import { SidebarIcon } from "./components/icons";
 import { Sidebar } from "./components/Sidebar";
 import { commandForKey, runCommand, setSaveNowHandler } from "./lib/commands";
 import { useDrag } from "./lib/drag";
@@ -87,6 +88,19 @@ export function App() {
       style={{ ["--space-color" as string]: spaceColor }}
       onTransitionEnd={onTransitionEnd}
     >
+      {/* macOS: one sidebar button on the traffic-light row, in the same spot
+          whether the sidebar is open or closed (src/lib/windowChrome.ts). */}
+      {isMac && (
+        <button
+          className={`icon-btn window-toggle ${focusMode ? "hidden" : ""}`}
+          inert={focusMode}
+          aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+          title={sidebarOpen ? "Hide sidebar ⌃⌘S" : "Show sidebar ⌃⌘S"}
+          onClick={() => useApp.getState().toggleSidebar()}
+        >
+          <SidebarIcon />
+        </button>
+      )}
       <div className={`sidebar-shell ${sidebarOpen ? "" : "closed"}`} inert={!sidebarOpen}>
         <Sidebar />
       </div>

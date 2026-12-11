@@ -5,6 +5,7 @@ mod search;
 mod storage;
 mod theme;
 mod variant;
+mod window_chrome;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -77,6 +78,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             js_log,
             window_style,
+            window_chrome::traffic_lights,
             theme::apply_theme,
             variant::app_variant,
             variant::copy_release_into_dev,
