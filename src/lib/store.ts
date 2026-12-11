@@ -1,0 +1,443 @@
+import { create } from "zustand";
+import { iconFor, newId, SPACE_COLORS } from "./ids";
+import { storage } from "./storage";
+import { ensureThumbnail } from "./thumbnails";
+import {
+  ancestorsOf,
+  canvasesInOrder,
+  childrenOf,
+  descendantsOf,
+  isHidden,
+  orderAfterLast,
+  placeNode,
+  sortByOrder,
+  type DropTarget,
+} from "./tree";
+import type { Id, Library, LibraryNode, SaveState, Space } from "./types";
+
+const LIBRARY_SAVE_DELAY_MS = 300;
+const LIBRARY_ITEMS_SAVE_DELAY_MS = 800;
+
+
+/** Point each space at a canvas that still exists and isn't archived. */
+function fixActiveCanvases(lib: Library): Library {
+  const lastCanvasBySpace = { ...lib.lastCanvasBySpace };
+  for (const space of lib.spaces) {
+    const current = lastCanvasBySpace[space.id];
+    if (current && lib.nodes.some((n) => n.id === current) && !isHidden(lib.nodes, current)) continue;
+    const fallback = canvasesInOrder(lib.nodes, space.id)[0];
+    if (fallback) lastCanvasBySpace[space.id] = fallback.id;
+    else delete lastCanvasBySpace[space.id];
+  }
+  return { ...lib, lastCanvasBySpace };
+}
+
+
+function defaultLibrary(): Library {
+  const now = Date.now();
+  const space: Space = { id: newId(), name: "Personal", icon: "P", color: SPACE_COLORS[0], order: "a0" };
+  const canvas: LibraryNode = {
+    id: newId(),
+    spaceId: space.id,
+    parentId: null,
+    kind: "canvas",
+    name: "Untitled",
+    order: "a0",
+    createdAt: now,
+    updatedAt: now,
+  };
+  return {
+    version: 1,
+    spaces: [space],
+    nodes: [canvas],
+    activeSpaceId: space.id,
+    lastCanvasBySpace: { [space.id]: canvas.id },
+  };
+}
+
+/** What the main area shows. */
+export type MainView = "canvas" | "grid" | "archive";
+/** The ⌘O bar: jump to anything, or pick where to move a canvas or folder. */
+export type Jump = { mode: "open" } | { mode: "move"; nodeId: Id };
+
+interface AppState {
+  library: Library | null;
+  /** Items in the editor's Library sidebar, shared by every canvas. */
+  libraryItems: readonly unknown[];
+  /** Canvas previews as data: URLs; null = looked, none yet. */
+  thumbnails: Record<Id, string | null>;
+  view: MainView;
+  jump: Jump | null;
+  loadError: string | null;
+  saveState: SaveState;
+  /** Node or space currently being renamed inline. */
+  editingId: Id | null;
+  /** Node waiting for its inline delete confirmation. */
+  confirmDeleteId: Id | null;
+  search: string;
+  sidebarHidden: boolean;
+  focusMode: boolean;
+
+  init(): Promise<void>;
+  setSaveState(s: SaveState): void;
+  setEditing(id: Id | null): void;
+  setConfirmDelete(id: Id | null): void;
+  setSearch(q: string): void;
+  toggleSidebar(): void;
+  toggleFocusMode(): void;
+
+  selectSpace(id: Id): void;
+  selectSpaceByIndex(index: number): void;
+  /** Go to the next (1) or previous (-1) space in the space bar; stops at the ends. */
+  stepSpace(direction: 1 | -1): void;
+  createSpace(): void;
+  renameSpace(id: Id, name: string): void;
+  deleteSpace(id: Id): void;
+
+  openCanvas(id: Id): void;
+  cycleCanvas(direction: 1 | -1): void;
+  createCanvas(parentId?: Id | null): void;
+  createFolder(parentId?: Id | null): void;
+  renameNode(id: Id, name: string): void;
+  toggleCollapsed(id: Id): void;
+  togglePinned(id: Id): void;
+  deleteNode(id: Id): void;
+
+  setView(view: MainView): void;
+  openJump(jump: Jump): void;
+  closeJump(): void;
+  moveNode(id: Id, target: DropTarget): void;
+  archiveNode(id: Id): void;
+  restoreNode(id: Id): void;
+  /** Select a folder's space and expand the folders above it so it shows in the sidebar. */
+  revealNode(id: Id): void;
+  /** Apply a change to the whole library (used by the importer). */
+  mutateLibrary(fn: (lib: Library) => Library): void;
+  importOpen: boolean;
+  setImportOpen(open: boolean): void;
+  /** Note that a canvas was edited (sorts it as recent). */
+  touchCanvas(id: Id): void;
+  setThumbnail(id: Id, url: string | null): void;
+  loadThumbnail(id: Id): void;
+  setLibraryItems(items: readonly unknown[]): void;
+}
+
+let libraryTimer: ReturnType<typeof setTimeout> | undefined;
+let libraryItemsTimer: ReturnType<typeof setTimeout> | undefined;
+
+export const useApp = create<AppState>()((set, get) => {
+  /** Apply a change to the library and schedule a debounced write. */
+  const update = (fn: (lib: Library) => Library) => {
+    const lib = get().library;
+    if (!lib) return;
+    set({ library: fn(lib) });
+    clearTimeout(libraryTimer);
+    libraryTimer = setTimeout(() => void flushLibrary(), LIBRARY_SAVE_DELAY_MS);
+  };
+
+  /** Where a new item goes when no folder is given: beside the open canvas. */
+  const defaultParent = (lib: Library): Id | null => {
+    const activeId = lib.lastCanvasBySpace[lib.activeSpaceId];
+    return lib.nodes.find((n) => n.id === activeId)?.parentId ?? null;
+  };
+
+  const addNode = (kind: LibraryNode["kind"], parentId: Id | null | undefined) => {
+    const id = newId();
+    update((lib) => {
+      const parent = parentId === undefined ? defaultParent(lib) : parentId;
+      const now = Date.now();
+      const node: LibraryNode = {
+        id,
+        spaceId: lib.activeSpaceId,
+        parentId: parent,
+        kind,
+        name: kind === "canvas" ? "Untitled" : "New folder",
+        order: orderAfterLast(childrenOf(lib.nodes, lib.activeSpaceId, parent)),
+        createdAt: now,
+        updatedAt: now,
+      };
+      // Make sure the new item is visible: expand the folder it lands in.
+      const nodes = lib.nodes.map((n) => (n.id === parent ? { ...n, collapsed: false } : n));
+      return {
+        ...lib,
+        nodes: [...nodes, node],
+        lastCanvasBySpace:
+          kind === "canvas" ? { ...lib.lastCanvasBySpace, [lib.activeSpaceId]: id } : lib.lastCanvasBySpace,
+      };
+    });
+    set({ editingId: id, search: "" });
+  };
+
+  return {
+    library: null,
+    libraryItems: [],
+    thumbnails: {},
+    view: "canvas",
+    jump: null,
+    loadError: null,
+    saveState: "idle",
+    editingId: null,
+    confirmDeleteId: null,
+    search: "",
+    sidebarHidden: false,
+    focusMode: false,
+
+    async init() {
+      try {
+        const [loaded, items] = await Promise.all([storage.loadLibrary(), storage.loadLibraryItems()]);
+        if (items) {
+          const parsed = JSON.parse(items);
+          set({ libraryItems: parsed.libraryItems ?? parsed.library ?? [] });
+        }
+        if (loaded) {
+          set({ library: loaded });
+        } else {
+          const lib = defaultLibrary();
+          set({ library: lib });
+          await storage.saveLibrary(lib);
+        }
+      } catch (e) {
+        set({ loadError: String(e) });
+      }
+    },
+
+    setSaveState: (saveState) => set({ saveState }),
+    setEditing: (editingId) => set({ editingId, confirmDeleteId: null }),
+    setConfirmDelete: (confirmDeleteId) => set({ confirmDeleteId, editingId: null }),
+    setSearch: (search) => set({ search }),
+    toggleSidebar: () => set((s) => ({ sidebarHidden: !s.sidebarHidden })),
+    toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
+
+    selectSpace(id) {
+      update((lib) => ({ ...lib, activeSpaceId: id }));
+      set({ search: "", editingId: null, confirmDeleteId: null });
+    },
+
+    selectSpaceByIndex(index) {
+      const lib = get().library;
+      const space = lib && sortByOrder(lib.spaces)[index];
+      if (space) get().selectSpace(space.id);
+    },
+
+    stepSpace(direction) {
+      const lib = get().library;
+      if (!lib) return;
+      const spaces = sortByOrder(lib.spaces);
+      const at = spaces.findIndex((s) => s.id === lib.activeSpaceId);
+      const next = spaces[at + direction];
+      if (next) get().selectSpace(next.id);
+    },
+
+    createSpace() {
+      const id = newId();
+      update((lib) => ({
+        ...lib,
+        spaces: [
+          ...lib.spaces,
+          {
+            id,
+            name: "New space",
+            icon: "N",
+            color: SPACE_COLORS[lib.spaces.length % SPACE_COLORS.length],
+            order: orderAfterLast(lib.spaces),
+          },
+        ],
+        activeSpaceId: id,
+      }));
+      set({ editingId: id, search: "" });
+    },
+
+    renameSpace(id, name) {
+      const trimmed = name.trim();
+      if (trimmed) {
+        update((lib) => ({
+          ...lib,
+          spaces: lib.spaces.map((s) => (s.id === id ? { ...s, name: trimmed, icon: iconFor(trimmed) } : s)),
+        }));
+      }
+      set({ editingId: null });
+    },
+
+    deleteSpace(id) {
+      const lib = get().library;
+      if (!lib || lib.spaces.length <= 1) return;
+      const doomed = lib.nodes.filter((n) => n.spaceId === id && n.kind === "canvas");
+      update((l) => {
+        const spaces = l.spaces.filter((s) => s.id !== id);
+        const { [id]: _removed, ...lastCanvasBySpace } = l.lastCanvasBySpace;
+        return {
+          ...l,
+          spaces,
+          nodes: l.nodes.filter((n) => n.spaceId !== id),
+          activeSpaceId: l.activeSpaceId === id ? sortByOrder(spaces)[0].id : l.activeSpaceId,
+          lastCanvasBySpace,
+        };
+      });
+      set({ confirmDeleteId: null });
+      for (const c of doomed) void storage.deleteScene(c.id);
+    },
+
+    openCanvas(id) {
+      set({ view: "canvas" });
+      update((lib) => {
+        const node = lib.nodes.find((n) => n.id === id);
+        if (!node) return lib;
+        return {
+          ...lib,
+          activeSpaceId: node.spaceId,
+          lastCanvasBySpace: { ...lib.lastCanvasBySpace, [node.spaceId]: id },
+        };
+      });
+    },
+
+    cycleCanvas(direction) {
+      const lib = get().library;
+      if (!lib) return;
+      const list = canvasesInOrder(lib.nodes, lib.activeSpaceId);
+      if (list.length < 2) return;
+      const current = list.findIndex((n) => n.id === lib.lastCanvasBySpace[lib.activeSpaceId]);
+      const next = list[(current + direction + list.length) % list.length];
+      get().openCanvas(next.id);
+    },
+
+    createCanvas: (parentId) => addNode("canvas", parentId),
+    createFolder: (parentId) => addNode("folder", parentId),
+
+    renameNode(id, name) {
+      const trimmed = name.trim();
+      if (trimmed) {
+        update((lib) => ({
+          ...lib,
+          nodes: lib.nodes.map((n) => (n.id === id ? { ...n, name: trimmed, updatedAt: Date.now() } : n)),
+        }));
+      }
+      set({ editingId: null });
+    },
+
+    toggleCollapsed(id) {
+      update((lib) => ({
+        ...lib,
+        nodes: lib.nodes.map((n) => (n.id === id ? { ...n, collapsed: !n.collapsed } : n)),
+      }));
+    },
+
+    togglePinned(id) {
+      update((lib) => ({
+        ...lib,
+        nodes: lib.nodes.map((n) => (n.id === id ? { ...n, pinned: !n.pinned } : n)),
+      }));
+    },
+
+    deleteNode(id) {
+      const lib = get().library;
+      if (!lib) return;
+      const doomed = descendantsOf(lib.nodes, id);
+      const doomedIds = new Set(doomed.map((n) => n.id));
+      update((l) => fixActiveCanvases({ ...l, nodes: l.nodes.filter((n) => !doomedIds.has(n.id)) }));
+      set({ confirmDeleteId: null });
+      for (const n of doomed) if (n.kind === "canvas") void storage.deleteScene(n.id);
+    },
+
+    setView: (view) => set({ view, editingId: null, confirmDeleteId: null }),
+    openJump: (jump) => set({ jump }),
+    closeJump: () => set({ jump: null }),
+
+    moveNode(id, target) {
+      update((lib) => {
+        const nodes = placeNode(lib.nodes, id, target);
+        if (nodes === lib.nodes) return lib;
+        // Open the folder it landed in, so the move is visible.
+        const opened = nodes.map((n) => (n.id === target.parentId ? { ...n, collapsed: false } : n));
+        // Moving the canvas you're looking at takes you along with it.
+        const follow = lib.lastCanvasBySpace[lib.activeSpaceId] === id && target.spaceId !== lib.activeSpaceId;
+        const moved = follow
+          ? {
+              ...lib,
+              nodes: opened,
+              activeSpaceId: target.spaceId,
+              lastCanvasBySpace: { ...lib.lastCanvasBySpace, [target.spaceId]: id },
+            }
+          : { ...lib, nodes: opened };
+        return fixActiveCanvases(moved);
+      });
+    },
+
+    archiveNode(id) {
+      update((lib) =>
+        fixActiveCanvases({
+          ...lib,
+          nodes: lib.nodes.map((n) => (n.id === id ? { ...n, archivedAt: Date.now(), pinned: false } : n)),
+        }),
+      );
+    },
+
+    restoreNode(id) {
+      update((lib) => {
+        const node = lib.nodes.find((n) => n.id === id);
+        if (!node) return lib;
+        // If its folder is gone or still archived, bring it back at the top of the space.
+        const parentOk = !node.parentId || (lib.nodes.some((n) => n.id === node.parentId) && !isHidden(lib.nodes, node.parentId));
+        const nodes = lib.nodes.map((n) =>
+          n.id === id ? { ...n, archivedAt: undefined, parentId: parentOk ? n.parentId : null } : n,
+        );
+        return fixActiveCanvases({ ...lib, nodes });
+      });
+    },
+
+    revealNode(id) {
+      update((lib) => {
+        const node = lib.nodes.find((n) => n.id === id);
+        if (!node) return lib;
+        const open = new Set([...ancestorsOf(lib.nodes, id).map((a) => a.id), id]);
+        return {
+          ...lib,
+          activeSpaceId: node.spaceId,
+          nodes: lib.nodes.map((n) => (open.has(n.id) && n.kind === "folder" ? { ...n, collapsed: false } : n)),
+        };
+      });
+      set({ view: "canvas", search: "" });
+    },
+
+    mutateLibrary: (fn) => update(fn),
+    importOpen: false,
+    setImportOpen: (importOpen) => set({ importOpen }),
+
+    touchCanvas(id) {
+      update((lib) => ({
+        ...lib,
+        nodes: lib.nodes.map((n) => (n.id === id ? { ...n, updatedAt: Date.now() } : n)),
+      }));
+    },
+
+    setThumbnail: (id, url) => set((s) => ({ thumbnails: { ...s.thumbnails, [id]: url } })),
+
+    loadThumbnail(id) {
+      if (id in get().thumbnails) return;
+      set((s) => ({ thumbnails: { ...s.thumbnails, [id]: null } }));
+      void ensureThumbnail(id).catch((e) => console.warn("Thumbnail failed", e));
+    },
+
+    setLibraryItems(items) {
+      set({ libraryItems: items });
+      clearTimeout(libraryItemsTimer);
+      libraryItemsTimer = setTimeout(() => {
+        const json = JSON.stringify({ type: "excalidrawlib", version: 2, source: "excalispace", libraryItems: items });
+        void storage.saveLibraryItems(json).catch((e) => console.error("Saving library items failed", e));
+      }, LIBRARY_ITEMS_SAVE_DELAY_MS);
+    },
+  };
+});
+
+/** Write the library now (used by the debounce and before the window closes). */
+export async function flushLibrary(): Promise<void> {
+  clearTimeout(libraryTimer);
+  const lib = useApp.getState().library;
+  if (!lib) return;
+  try {
+    await storage.saveLibrary(lib);
+  } catch (e) {
+    console.error("Saving library failed", e);
+    useApp.getState().setSaveState("error");
+  }
+}
+

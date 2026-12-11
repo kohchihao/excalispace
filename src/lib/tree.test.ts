@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import { archivedRoots, canvasesInOrder, childrenOf, dropTargetFor, fuzzyScore, isHidden, placeNode } from "./tree";
+import type { LibraryNode } from "./types";
+
+const node = (id: string, kind: LibraryNode["kind"], parentId: string | null, order: string, extra: Partial<LibraryNode> = {}): LibraryNode => ({
+  id, kind, parentId, order, spaceId: "s1", name: id, createdAt: 0, updatedAt: 0, ...extra,
+});
+
+const base = [
+  node("f1", "folder", null, "a0"),
+  node("f2", "folder", null, "a1"),
+  node("c1", "canvas", "f1", "a0"),
+  node("c2", "canvas", "f1", "a1"),
+  node("c3", "canvas", null, "a0"),
+  node("sub", "folder", "f1", "a0"),
+  node("c4", "canvas", "sub", "a0"),
+];
+
+const names = (nodes: LibraryNode[], parent: string | null) => childrenOf(nodes, "s1", parent).map((n) => n.id);
+
+describe("placeNode", () => {
+  it("reorders within a folder", () => {
+    const out = placeNode(base, "c2", { spaceId: "s1", parentId: "f1", beforeId: "c1" });
+    expect(names(out, "f1")).toEqual(["sub", "c2", "c1"]);
+  });
+
+  it("moves into another folder at the end", () => {
+    const out = placeNode(base, "c3", { spaceId: "s1", parentId: "f2" });
+    expect(names(out, "f2")).toEqual(["c3"]);
+    expect(names(out, null)).toEqual(["f1", "f2"]);
+  });
+
+  it("refuses to move a folder into itself or its subfolder", () => {
+    expect(placeNode(base, "f1", { spaceId: "s1", parentId: "f1" })).toBe(base);
+    expect(placeNode(base, "f1", { spaceId: "s1", parentId: "sub" })).toBe(base);
+  });
+
+  it("moves a folder and its contents to another space", () => {
+    const out = placeNode(base, "f1", { spaceId: "s2", parentId: null });
+    expect(out.filter((n) => n.spaceId === "s2").map((n) => n.id).sort()).toEqual(["c1", "c2", "c4", "f1", "sub"]);
+    expect(canvasesInOrder(out, "s2").map((n) => n.id)).toEqual(["c4", "c1", "c2"]);
+  });
+
+  it("puts a canvas dropped before a folder at the start of the canvases", () => {
+    const out = placeNode(base, "c1", { spaceId: "s1", parentId: null, beforeId: "f2" });
+    expect(names(out, null)).toEqual(["f1", "f2", "c1", "c3"]);
+  });
+});
+
+describe("archive helpers", () => {
+  it("hides archived branches and lists only their tops", () => {
+    const nodes = base.map((n) => (n.id === "f1" ? { ...n, archivedAt: 5 } : n.id === "c4" ? { ...n, archivedAt: 6 } : n));
+    expect(isHidden(nodes, "c1")).toBe(true);
+    expect(isHidden(nodes, "c3")).toBe(false);
+    expect(archivedRoots(nodes, "s1").map((n) => n.id)).toEqual(["f1"]);
+    expect(canvasesInOrder(nodes, "s1").map((n) => n.id)).toEqual(["c3"]);
+  });
+});
+
+describe("dropTargetFor", () => {
+  const nodes: LibraryNode[] = [
+    node("f1", "folder", null, "a0"),
+    node("f2", "folder", null, "a1"),
+    node("c1", "canvas", null, "a0"),
+    node("c2", "canvas", null, "a1"),
+    node("c3", "canvas", "f1", "a0"),
+  ];
+  const apply = (dragId: string, overId: string, zone: "before" | "after" | "into") => {
+    const t = dropTargetFor(nodes, dragId, overId, zone);
+    return t ? childrenOf(placeNode(nodes, dragId, t), "s1", t.parentId).map((n) => n.id) : null;
+  };
+
+  it("places after a sibling of the same kind", () => {
+    expect(apply("c1", "c2", "after")).toEqual(["f1", "f2", "c2", "c1"]);
+    expect(apply("f1", "f2", "after")).toEqual(["f2", "f1", "c1", "c2"]);
+  });
+  it("puts a canvas dropped after a folder first among canvases", () => {
+    expect(apply("c2", "f2", "after")).toEqual(["f1", "f2", "c2", "c1"]);
+  });
+  it("moves into a folder from its middle", () => {
+    expect(apply("c1", "f1", "into")).toEqual(["c3", "c1"]);
+  });
+  it("refuses drops on itself or into its own folder", () => {
+    expect(dropTargetFor(nodes, "f1", "c3", "before")).toBeNull();
+    expect(dropTargetFor(nodes, "c1", "c1", "after")).toBeNull();
+    expect(dropTargetFor(nodes, "c1", "c2", "into")).toBeNull();
+  });
+});
+
+describe("fuzzyScore", () => {
+  it("matches characters in order and ranks prefixes first", () => {
+    expect(fuzzyScore("Architecture", "arch")).not.toBeNull();
+    expect(fuzzyScore("Architecture", "xyz")).toBeNull();
+    expect(fuzzyScore("Architecture", "arch")!).toBeGreaterThan(fuzzyScore("Search archive", "arch")!);
+    expect(fuzzyScore("Import flow", "imfl")).not.toBeNull();
+  });
+});

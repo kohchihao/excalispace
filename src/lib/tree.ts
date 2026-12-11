@@ -1,0 +1,207 @@
+import { generateKeyBetween } from "fractional-indexing";
+import type { Id, LibraryNode } from "./types";
+
+const byOrder = (a: { order: string }, b: { order: string }) =>
+  a.order < b.order ? -1 : a.order > b.order ? 1 : 0;
+
+export function sortByOrder<T extends { order: string }>(items: T[]): T[] {
+  return [...items].sort(byOrder);
+}
+
+/** Live (not archived) children of a folder, or of the space root when parentId is null. */
+export function childrenOf(nodes: LibraryNode[], spaceId: Id, parentId: Id | null): LibraryNode[] {
+  return sortByOrder(
+    nodes.filter((n) => n.spaceId === spaceId && n.parentId === parentId && !n.archivedAt),
+  ).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "folder" ? -1 : 1));
+}
+
+/** Order key that places a new item after its last sibling. */
+export function orderAfterLast(siblings: { order: string }[]): string {
+  const last = sortByOrder(siblings).at(-1);
+  return generateKeyBetween(last?.order ?? null, null);
+}
+
+/** The node and everything inside it. */
+export function descendantsOf(nodes: LibraryNode[], id: Id): LibraryNode[] {
+  const out: LibraryNode[] = [];
+  const walk = (parentId: Id) => {
+    for (const n of nodes) {
+      if (n.parentId === parentId) {
+        out.push(n);
+        if (n.kind === "folder") walk(n.id);
+      }
+    }
+  };
+  const self = nodes.find((n) => n.id === id);
+  if (self) out.push(self);
+  walk(id);
+  return out;
+}
+
+/** Folders from the space root down to (not including) the node. */
+export function ancestorsOf(nodes: LibraryNode[], id: Id): LibraryNode[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const out: LibraryNode[] = [];
+  let cur = byId.get(id)?.parentId ?? null;
+  while (cur) {
+    const n = byId.get(cur);
+    if (!n) break;
+    out.unshift(n);
+    cur = n.parentId;
+  }
+  return out;
+}
+
+/** Canvases of a space in sidebar order (depth first), ignoring collapsed state. */
+export function canvasesInOrder(nodes: LibraryNode[], spaceId: Id): LibraryNode[] {
+  const out: LibraryNode[] = [];
+  const walk = (parentId: Id | null) => {
+    for (const n of childrenOf(nodes, spaceId, parentId)) {
+      if (n.kind === "canvas") out.push(n);
+      else walk(n.id);
+    }
+  };
+  walk(null);
+  return out;
+}
+
+/** Where a dragged or moved node should land. */
+export interface DropTarget {
+  spaceId: Id;
+  parentId: Id | null;
+  /** Place before this sibling; undefined = at the end. */
+  beforeId?: Id;
+}
+
+/** True when `candidateId` is `id` itself or somewhere inside it. */
+export function isInside(nodes: LibraryNode[], candidateId: Id | null, id: Id): boolean {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  let cur = candidateId;
+  while (cur) {
+    if (cur === id) return true;
+    cur = byId.get(cur)?.parentId ?? null;
+  }
+  return false;
+}
+
+/**
+ * Move a node (and everything inside it) to a new place. Returns the same
+ * array when the move isn't allowed (into itself or its own subfolder).
+ * Order keys are only computed among siblings of the same kind, because the
+ * sidebar always lists folders before canvases.
+ */
+export function placeNode(nodes: LibraryNode[], id: Id, target: DropTarget): LibraryNode[] {
+  const node = nodes.find((n) => n.id === id);
+  if (!node || target.beforeId === id) return nodes;
+  if (target.parentId && isInside(nodes, target.parentId, id)) return nodes;
+  const parent = target.parentId ? nodes.find((n) => n.id === target.parentId) : null;
+  if (target.parentId && (!parent || parent.kind !== "folder" || parent.spaceId !== target.spaceId)) return nodes;
+
+  const siblings = sortByOrder(
+    nodes.filter(
+      (n) =>
+        n.spaceId === target.spaceId &&
+        n.parentId === target.parentId &&
+        n.kind === node.kind &&
+        !n.archivedAt &&
+        n.id !== id,
+    ),
+  );
+  let index = siblings.length;
+  if (target.beforeId) {
+    const at = siblings.findIndex((s) => s.id === target.beforeId);
+    if (at >= 0) index = at;
+    else {
+      // Dropped before an item of the other kind: canvases go first among canvases, folders last among folders.
+      const before = nodes.find((n) => n.id === target.beforeId);
+      if (before && before.kind !== node.kind) index = node.kind === "canvas" ? 0 : siblings.length;
+    }
+  }
+  const order = generateKeyBetween(siblings[index - 1]?.order ?? null, siblings[index]?.order ?? null);
+
+  const moving = new Set(descendantsOf(nodes, id).map((n) => n.id));
+  const now = Date.now();
+  return nodes.map((n) => {
+    if (n.id === id) return { ...n, spaceId: target.spaceId, parentId: target.parentId, order, updatedAt: now };
+    if (moving.has(n.id) && n.spaceId !== target.spaceId) return { ...n, spaceId: target.spaceId };
+    return n;
+  });
+}
+
+/** Archived nodes of a space with no archived folder above them (the top of each archived branch). */
+export function archivedRoots(nodes: LibraryNode[], spaceId: Id): LibraryNode[] {
+  return nodes
+    .filter((n) => n.spaceId === spaceId && n.archivedAt && !(n.parentId && isHidden(nodes, n.parentId)))
+    .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
+}
+
+/** True when the node or one of its folders is archived. */
+export function isHidden(nodes: LibraryNode[], id: Id): boolean {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  let cur: Id | null = id;
+  while (cur) {
+    const n = byId.get(cur);
+    if (!n) return true;
+    if (n.archivedAt) return true;
+    cur = n.parentId;
+  }
+  return false;
+}
+
+/** Where on a row the pointer is: the top or bottom edge, or the middle of a folder. */
+export type DropZone = "before" | "after" | "into";
+
+export function zoneFor(kind: LibraryNode["kind"], fraction: number): DropZone {
+  if (kind === "folder") return fraction < 0.25 ? "before" : fraction > 0.75 ? "after" : "into";
+  return fraction < 0.5 ? "before" : "after";
+}
+
+/**
+ * Turn "dragging X over row Y, zone Z" into a placement. Returns null when the
+ * drop makes no sense (onto itself or into its own subtree).
+ */
+export function dropTargetFor(nodes: LibraryNode[], dragId: Id, overId: Id, zone: DropZone): DropTarget | null {
+  const drag = nodes.find((n) => n.id === dragId);
+  const over = nodes.find((n) => n.id === overId);
+  if (!drag || !over || dragId === overId || isInside(nodes, overId, dragId)) return null;
+  if (zone === "into") {
+    if (over.kind !== "folder") return null;
+    return { spaceId: over.spaceId, parentId: over.id };
+  }
+  const target = { spaceId: over.spaceId, parentId: over.parentId };
+  if (zone === "before") return { ...target, beforeId: over.id };
+  // "after": before the next sibling of the same kind, or at the end.
+  const siblings = childrenOf(nodes, over.spaceId, over.parentId).filter((n) => n.id !== dragId);
+  if (over.kind === drag.kind) {
+    const i = siblings.findIndex((n) => n.id === over.id);
+    const next = siblings[i + 1];
+    return { ...target, beforeId: next?.kind === drag.kind ? next.id : undefined };
+  }
+  // A canvas after a folder goes first among canvases; a folder after a canvas goes last among folders.
+  const firstCanvas = siblings.find((n) => n.kind === "canvas");
+  return drag.kind === "canvas" ? { ...target, beforeId: firstCanvas?.id } : target;
+}
+
+/**
+ * Loose match for the jump bar: every query character must appear in order.
+ * Higher is better; null means no match. Word starts and runs score extra.
+ */
+export function fuzzyScore(text: string, query: string): number | null {
+  const t = text.toLowerCase();
+  const q = query.toLowerCase().replace(/\s+/g, "");
+  if (!q) return 0;
+  let score = 0;
+  let from = 0;
+  let prev = -2;
+  for (const ch of q) {
+    const i = t.indexOf(ch, from);
+    if (i < 0) return null;
+    if (i === prev + 1) score += 3;
+    if (i === 0 || /[\s\-_/.]/.test(t[i - 1])) score += 5;
+    score -= Math.min(i - from, 5) * 0.2;
+    prev = i;
+    from = i + 1;
+  }
+  if (t.startsWith(q)) score += 10;
+  return score - t.length * 0.01;
+}

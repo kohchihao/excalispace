@@ -1,0 +1,126 @@
+# Excalispace
+
+A Mac app (Tauri 2 + React + TypeScript) for organising Excalidraw canvases into
+Arc-style spaces and folders, stored as local files. The editor is the real
+`@excalidraw/excalidraw` component.
+
+Status: **M1 to M5 built** and checked on Linux (WebKitGTK) in the cloud
+workspace. The Mac-only parts (inset title bar, translucent sidebar, macOS menu
+bar, Keychain) still need a first run on a Mac. See the plan doc for details.
+
+## Run it on your Mac
+
+Needs Node 20+ and Rust (`rustup`), plus Xcode Command Line Tools.
+
+```sh
+npm install          # also copies Excalidraw's fonts into public/fonts for offline use
+npm run tauri dev    # opens the app with hot reload
+```
+
+The UI also runs in a plain browser with `npm run dev` (http://localhost:1420);
+there it stores data in localStorage instead of files, and import, export and
+the keychain are off.
+
+## Build the app for yourself
+
+```sh
+npm run tauri build -- --bundles app
+```
+
+The app lands in `src-tauri/target/release/bundle/macos/Excalispace.app`. Drag it
+into `/Applications`.
+
+It isn't signed or notarised, so the first time macOS may say it "can't be
+opened" or "is damaged". It was built on your own Mac, so that's only the
+quarantine flag. Either right-click the app and choose Open, or run:
+
+```sh
+xattr -cr /Applications/Excalispace.app
+```
+
+A universal build (Apple silicon and Intel) needs both Rust targets:
+`rustup target add aarch64-apple-darwin x86_64-apple-darwin`, then
+`npm run tauri build -- --target universal-apple-darwin --bundles app`.
+
+## Moving off Excalidraw+
+
+Canvas menu, **Import…** (or the Import row in the sidebar):
+
+- **From Excalidraw+:** paste an API key from your Excalidraw+ workspace
+  settings. The key is kept in the macOS Keychain and only sent to
+  api.excalidraw.com. Each collection becomes a folder, or tick "Make each
+  collection its own space". Scenes you already imported are skipped, so you
+  can run it again later to pick up new ones.
+- **From files:** pick a folder of `.excalidraw` files (subfolders become
+  folders) or pick files. Files are copied, not moved.
+
+The Excalidraw+ importer follows the public API docs
+(https://plus.excalidraw.com/docs/api) and was tested against a stand-in server,
+not a real workspace. If something looks off on the first real run, the
+preview step shows what will be created before anything is written.
+
+## Where your data lives
+
+Canvas menu, **Show Data Folder** opens it in Finder.
+
+```
+~/Library/Application Support/Excalispace/
+  library.json                   spaces, folders, canvas names and order
+  scenes/<canvasId>.excalidraw   one standard Excalidraw file per canvas
+  thumbnails/<canvasId>.png      previews for the All canvases grid
+  library.excalidrawlib          the editor's Library, shared by all canvases
+  backups/library.prev.json      library.json as it was before the last save
+  backups/library-<date>.json    one copy a day, the newest 10 kept
+```
+
+Scene files open in excalidraw.com as-is. A canvas you never drew on has no file yet.
+
+Canvas menu, **Export All Canvases…** copies every canvas into a new dated
+folder, laid out as `Space / Folder / Canvas.excalidraw` (archived ones under
+`Space / Archive`).
+
+## Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘T | New canvas (beside the open one) |
+| ⇧⌘N | New folder |
+| ⌘O | Jump to any canvas, folder or space; also finds words written inside drawings |
+| ⇧⌘M | Move the open canvas to another folder or space |
+| ⌃⌘G | All canvases grid |
+| ⌃1 … ⌃9 | Switch to space 1–9 |
+| ⌥⌘← / ⌥⌘→ | Previous / next space (or swipe left/right with two fingers on the sidebar) |
+| ⌃Tab / ⌃⇧Tab | Next / previous canvas in the space |
+| ⌃⌘S | Show / hide sidebar |
+| ⇧⌘F | Focus mode (hides app chrome and Excalidraw's panels) |
+| ⌘S | Save now (saving is automatic anyway) |
+
+Drag canvases and folders in the sidebar to reorder them, drop on a folder to
+move inside it, or drop on a space chip to move to that space. Double-click to
+rename. Right-click for pin, rename, move to, archive and delete. Right-click a
+space chip to rename or delete it. Archived canvases are in the Archive row at
+the bottom of the sidebar.
+
+The sidebar search matches canvas names first, then words inside drawings
+(text and frame names) across all spaces.
+
+## Code map (suggested review order)
+
+1. `src/lib/types.ts` — the data model.
+2. `src-tauri/src/storage.rs` — file commands, atomic writes, id validation, daily backups.
+3. `src/lib/storage.ts` — the `StorageAdapter` the UI talks to (Tauri or browser). A sync backend would be another adapter.
+4. `src/lib/tree.ts`, `src/lib/store.ts` — tree helpers (placement, drop targets, fuzzy match) and the Zustand store.
+5. `src/components/CanvasView.tsx`, `src/lib/scene.ts`, `src/lib/thumbnails.ts` — Excalidraw bound to one canvas, scene repair, previews.
+6. `src/components/Sidebar.tsx`, `Tree.tsx`, `Header.tsx`, `src/lib/drag.ts`, `src/lib/swipe.ts` — the Arc-style chrome.
+7. `src/views/` — All canvases grid, Archive, jump bar, Import dialog.
+8. `src/lib/importPlan.ts`, `src/lib/importer.ts`, `src-tauri/src/import.rs` — import planning, folder scan, Excalidraw+ API client, Keychain.
+9. `src-tauri/src/search.rs`, `src/lib/search.ts` — search inside drawings.
+10. `src/lib/exportPlan.ts`, `src/lib/exporter.ts`, `src-tauri/src/export.rs` — Export all and Show data folder.
+11. `src/lib/commands.ts`, `src-tauri/src/menu.rs` — shortcuts and the native menu (same command ids).
+
+Tests: `npm test` (TypeScript) and `cargo test` in `src-tauri` (Rust).
+
+## Later
+
+- Sync: the `StorageAdapter` seam is where a Convex (or other) backend would go. Not built.
+- Signing and notarising, if the app is ever shared beyond your own Mac.

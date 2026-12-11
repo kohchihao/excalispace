@@ -1,0 +1,91 @@
+//! Native menu bar. Each app item carries a command id; selecting it (or its
+//! shortcut) emits a "menu" event with that id, which the web view runs via
+//! src/lib/commands.ts. The ids must match `CommandId` there.
+
+use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu, SubmenuBuilder};
+use tauri::{AppHandle, Runtime};
+
+/// Sidebar toggle: ⌃⌘S on macOS; Ctrl+Alt+S elsewhere (Linux/Windows have no ⌘).
+#[cfg(target_os = "macos")]
+const TOGGLE_SIDEBAR: &str = "Ctrl+Cmd+S";
+#[cfg(not(target_os = "macos"))]
+const TOGGLE_SIDEBAR: &str = "Ctrl+Alt+S";
+
+/// All canvases grid: ⌃⌘G on macOS; Ctrl+Alt+G elsewhere.
+#[cfg(target_os = "macos")]
+const TOGGLE_GRID: &str = "Ctrl+Cmd+G";
+#[cfg(not(target_os = "macos"))]
+const TOGGLE_GRID: &str = "Ctrl+Alt+G";
+
+pub const COMMANDS: &[&str] = &[
+    "new-canvas", "new-folder", "next-canvas", "prev-canvas", "save-now",
+    "toggle-sidebar", "focus-mode", "jump", "move-to", "toggle-grid", "import",
+    "next-space", "prev-space", "export-all", "reveal-data",
+    "space-1", "space-2", "space-3", "space-4", "space-5", "space-6", "space-7", "space-8", "space-9",
+];
+
+pub fn is_app_command(id: &str) -> bool {
+    COMMANDS.contains(&id)
+}
+
+fn item<R: Runtime>(app: &AppHandle<R>, id: &str, label: &str, accel: &str) -> tauri::Result<MenuItem<R>> {
+    MenuItem::with_id(app, id, label, true, Some(accel))
+}
+
+pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    // Start from the platform default (app, Edit with copy/paste, Window, …) and add ours.
+    let menu = Menu::default(app)?;
+
+    let canvas = SubmenuBuilder::new(app, "Canvas")
+        .item(&item(app, "new-canvas", "New Canvas", "CmdOrCtrl+T")?)
+        .item(&item(app, "new-folder", "New Folder", "CmdOrCtrl+Shift+N")?)
+        .separator()
+        .item(&item(app, "jump", "Go to…", "CmdOrCtrl+O")?)
+        .item(&item(app, "move-to", "Move Canvas to…", "CmdOrCtrl+Shift+M")?)
+        .separator()
+        .item(&item(app, "next-canvas", "Next Canvas", "Ctrl+Tab")?)
+        .item(&item(app, "prev-canvas", "Previous Canvas", "Ctrl+Shift+Tab")?)
+        .separator()
+        .item(&item(app, "save-now", "Save Now", "CmdOrCtrl+S")?)
+        .separator()
+        .item(&MenuItem::with_id(app, "import", "Import…", true, None::<&str>)?)
+        .item(&MenuItem::with_id(app, "export-all", "Export All Canvases…", true, None::<&str>)?)
+        .item(&MenuItem::with_id(app, "reveal-data", "Show Data Folder", true, None::<&str>)?)
+        .build()?;
+
+    let mut spaces = SubmenuBuilder::new(app, "Spaces")
+        .item(&item(app, "next-space", "Next Space", "CmdOrCtrl+Alt+Right")?)
+        .item(&item(app, "prev-space", "Previous Space", "CmdOrCtrl+Alt+Left")?)
+        .separator();
+    for n in 1..=9 {
+        spaces = spaces.item(&item(app, &format!("space-{n}"), &format!("Space {n}"), &format!("Ctrl+{n}"))?);
+    }
+    let spaces = spaces.build()?;
+
+    let sidebar = item(app, "toggle-sidebar", "Toggle Sidebar", TOGGLE_SIDEBAR)?;
+    let focus = item(app, "focus-mode", "Focus Mode", "CmdOrCtrl+Shift+F")?;
+    let grid = item(app, "toggle-grid", "All Canvases", TOGGLE_GRID)?;
+
+    // Put Toggle Sidebar / Focus Mode in the default View menu when there is one.
+    let view = menu.items()?.into_iter().find_map(|k| match k {
+        MenuItemKind::Submenu(s) if s.text().ok().as_deref() == Some("View") => Some(s),
+        _ => None,
+    });
+    let view: Submenu<R> = match view {
+        Some(v) => {
+            v.prepend_items(&[&sidebar, &grid, &focus, &PredefinedMenuItem::separator(app)?])?;
+            v
+        }
+        None => SubmenuBuilder::new(app, "View").item(&sidebar).item(&grid).item(&focus).build()?,
+    };
+
+    // Insert our menus before Window/Help so the order reads naturally.
+    let count = menu.items()?.len();
+    let at = count.saturating_sub(2).max(1);
+    menu.insert(&canvas, at)?;
+    menu.insert(&spaces, at + 1)?;
+    if !menu.items()?.iter().any(|k| k.id() == view.id()) {
+        menu.insert(&view, at + 2)?;
+    }
+    Ok(menu)
+}
