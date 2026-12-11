@@ -130,5 +130,9 @@ describe("new canvases", () => {
     const out = [...base, node("new", "canvas", "f1", order)];
     expect(names(out, "f1")).toEqual(["sub", "new", "c1", "c2"]);
     expect(orderBeforeFirst([])).toBe("a0");
+    // A new folder lands first among the folders.
+    const folderOrder = orderBeforeFirst(childrenOf(base, "s1", null));
+    const withFolder = [...base, node("newf", "folder", null, folderOrder)];
+    expect(names(withFolder, null)).toEqual(["newf", "f1", "f2", "c3"]);
   });
 });

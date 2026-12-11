@@ -131,8 +131,8 @@ edge), or, if you haven't clicked one, the folder of the canvas you have open.
 Click the empty space under the tree to send them to the space's top level.
 The folder opens if it was closed, and the new canvas starts with its name
 ready to type. New canvases go at the top of their folder, under any
-subfolders; new folders still go at the end. Imported canvases are added at
-the end, in the order of the source.
+subfolders, and new folders go at the top of the subfolders. Imported canvases
+and folders are added at the end, in the order of the source.
 
 Drag canvases and folders in the sidebar to reorder them, drop on a folder to
 move inside it, or drop on a space chip to move to that space. Double-click to

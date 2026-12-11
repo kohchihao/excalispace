@@ -170,11 +170,9 @@ export const useApp = create<AppState>()((set, get) => {
         parentId: parent,
         kind,
         name: kind === "canvas" ? "Untitled" : "New folder",
-        // Newest canvases at the top of their folder; folders still go at the end.
-        order:
-          kind === "canvas"
-            ? orderBeforeFirst(childrenOf(lib.nodes, lib.activeSpaceId, parent))
-            : orderAfterLast(childrenOf(lib.nodes, lib.activeSpaceId, parent)),
+        // Newest first: a new canvas or folder goes before its first sibling
+        // (folders still list above canvases).
+        order: orderBeforeFirst(childrenOf(lib.nodes, lib.activeSpaceId, parent)),
         createdAt: now,
         updatedAt: now,
       };
