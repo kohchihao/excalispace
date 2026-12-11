@@ -145,7 +145,6 @@ fn check_scene(text: &str) -> CmdResult<()> {
 // Excalidraw+ API
 // ---------------------------------------------------------------------------
 
-const KEYCHAIN_SERVICE: &str = "app.excalispace.desktop";
 const KEYCHAIN_ACCOUNT: &str = "excalidraw-plus-api-key";
 const API_BASE: &str = "https://api.excalidraw.com/api/v1";
 const PAGE_SIZE: u32 = 100;
@@ -161,7 +160,8 @@ fn api_base() -> String {
 }
 
 fn keychain() -> CmdResult<keyring::Entry> {
-    keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT).map_err(keychain_error)
+    // Dev builds keep their own entry, so testing never changes the real key.
+    keyring::Entry::new(crate::variant::current().keychain_service(), KEYCHAIN_ACCOUNT).map_err(keychain_error)
 }
 
 fn keychain_error(e: keyring::Error) -> String {

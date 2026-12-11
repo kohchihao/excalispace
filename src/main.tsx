@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { App } from "./App";
+import { appVariant } from "./lib/devVariant";
 import "./styles.css";
 
 if (navigator.userAgent.includes("Mac")) document.documentElement.classList.add("is-mac");
@@ -12,6 +13,11 @@ if (isTauri()) {
     .then((style) => style === "vibrant" && document.documentElement.classList.add("vibrant"))
     .catch(() => {});
 }
+
+// Excalispace Dev shows a DEV badge so it's never mistaken for the real app.
+void appVariant()
+  .then((v) => v === "dev" && document.documentElement.classList.add("is-dev"))
+  .catch(() => {});
 
 // In development, echo warnings and errors to the terminal running `tauri dev`.
 if (import.meta.env.DEV && isTauri()) {

@@ -1,3 +1,4 @@
+import { copyRealLibraryIntoDev } from "./devVariant";
 import { exportAll, revealDataFolder } from "./exporter";
 import { useApp } from "./store";
 import { themeChoiceForCommand, useThemeChoice } from "./theme";
@@ -26,6 +27,7 @@ export type CommandId =
   | "theme-light"
   | "theme-dark"
   | "theme-system"
+  | "copy-real-into-dev"
   | `space-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 let saveNow: () => Promise<void> = async () => {};
@@ -78,6 +80,9 @@ export function runCommand(id: string): void {
       return;
     case "reveal-data":
       return revealDataFolder();
+    case "copy-real-into-dev":
+      void copyRealLibraryIntoDev(saveNow);
+      return;
     case "next-space":
       return app.stepSpace(1);
     case "prev-space":

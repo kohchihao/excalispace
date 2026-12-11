@@ -8,6 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
+    "app:dev": "tauri dev --config src-tauri/tauri.dev.conf.json",
+    "app:build": "tauri build --bundles app",
+    "app:build:dev": "tauri build --config src-tauri/tauri.dev.conf.json --bundles app",
     "copy-fonts": "node scripts/copy-excalidraw-assets.mjs",
     "postinstall": "node scripts/copy-excalidraw-assets.mjs",
     "test": "vitest run"

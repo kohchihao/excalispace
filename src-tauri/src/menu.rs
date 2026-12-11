@@ -23,7 +23,7 @@ pub const COMMANDS: &[&str] = &[
     "new-canvas", "new-folder", "next-canvas", "prev-canvas", "save-now",
     "toggle-sidebar", "focus-mode", "jump", "move-to", "toggle-grid", "import",
     "next-space", "prev-space", "export-all", "reveal-data",
-    "theme-light", "theme-dark", "theme-system",
+    "theme-light", "theme-dark", "theme-system", "copy-real-into-dev",
     "space-1", "space-2", "space-3", "space-4", "space-5", "space-6", "space-7", "space-8", "space-9",
 ];
 
@@ -53,8 +53,16 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .separator()
         .item(&MenuItem::with_id(app, "import", "Import…", true, None::<&str>)?)
         .item(&MenuItem::with_id(app, "export-all", "Export All Canvases…", true, None::<&str>)?)
-        .item(&MenuItem::with_id(app, "reveal-data", "Show Data Folder", true, None::<&str>)?)
-        .build()?;
+        .item(&MenuItem::with_id(app, "reveal-data", "Show Data Folder", true, None::<&str>)?);
+    // Dev builds only: a one-way copy of the real library, for testing with real drawings.
+    let canvas = if crate::variant::of(app) == crate::variant::Variant::Dev {
+        canvas
+            .separator()
+            .item(&MenuItem::with_id(app, "copy-real-into-dev", "Copy Real Library into Dev…", true, None::<&str>)?)
+    } else {
+        canvas
+    };
+    let canvas = canvas.build()?;
 
     let mut spaces = SubmenuBuilder::new(app, "Spaces")
         .item(&item(app, "next-space", "Next Space", "CmdOrCtrl+Alt+Right")?)

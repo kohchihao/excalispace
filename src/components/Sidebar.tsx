@@ -41,6 +41,9 @@ export function Sidebar() {
   return (
     <aside className="sidebar" onWheel={onWheel}>
       <div className="titlebar" data-tauri-drag-region>
+        <span className="dev-badge" title="Excalispace Dev: its own data, separate from your real library">
+          DEV
+        </span>
         <button className="icon-btn" aria-label="Hide sidebar" title={isMac ? "Hide sidebar ⌃⌘S" : "Hide sidebar"} onClick={toggleSidebar}>
           <SidebarIcon />
         </button>

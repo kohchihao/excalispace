@@ -4,6 +4,7 @@ mod menu;
 mod search;
 mod storage;
 mod theme;
+mod variant;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -35,6 +36,14 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // Decide Release or Dev before anything touches files or the Keychain.
+            let variant = variant::of(app.handle());
+            if variant == variant::Variant::Dev {
+                use tauri::Manager;
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.set_title(variant.display_name());
+                }
+            }
             let menu = menu::build(app.handle())?;
             app.set_menu(menu)?;
 
@@ -69,6 +78,8 @@ pub fn run() {
             js_log,
             window_style,
             theme::apply_theme,
+            variant::app_variant,
+            variant::copy_release_into_dev,
             storage::data_dir,
             storage::load_library,
             storage::save_library,

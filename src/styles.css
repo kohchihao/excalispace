@@ -958,3 +958,20 @@ html.vibrant .app.focus {
 .notice .btn {
   flex: none;
 }
+
+/* Excalispace Dev (see src/lib/devVariant.ts). Hidden in the real app. */
+.dev-badge {
+  display: none;
+  margin-right: auto;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #fff;
+  background: #d9443a;
+  pointer-events: none;
+}
+:root.is-dev .dev-badge {
+  display: inline-block;
+}

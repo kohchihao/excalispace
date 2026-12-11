@@ -14,17 +14,42 @@ Needs Node 20+ and Rust (`rustup`), plus Xcode Command Line Tools.
 
 ```sh
 npm install          # also copies Excalidraw's fonts into public/fonts for offline use
-npm run tauri dev    # opens the app with hot reload
+npm run app:dev      # opens Excalispace Dev with hot reload (its own data, see below)
 ```
 
 The UI also runs in a plain browser with `npm run dev` (http://localhost:1420);
 there it stores data in localStorage instead of files, and import, export and
 the keychain are off.
 
+## Dev and release: keeping your real drawings safe
+
+There are two variants of the app, and they never share data:
+
+| | Excalispace (release) | Excalispace Dev |
+| --- | --- | --- |
+| How you get it | `npm run app:build` | `npm run app:dev` (hot reload) or `npm run app:build:dev` |
+| Data folder | `~/Library/Application Support/Excalispace` | `~/Library/Application Support/Excalispace Dev` |
+| Bundle id | `app.excalispace.desktop` | `app.excalispace.desktop.dev` |
+| Excalidraw+ key | its own Keychain entry | its own Keychain entry |
+| Looks like | normal | red **DEV** badge in the sidebar, "Excalispace Dev" name |
+
+So you can keep the installed app open for real work while developing. Any
+debug build counts as Dev too, so a plain `npm run tauri dev` also stays away
+from your real data (it just keeps the release name and bundle id).
+
+**Testing with real drawings:** in Excalispace Dev, choose **Canvas › Copy Real
+Library into Dev…**. It copies your real library over the Dev one after asking.
+It only reads the real folder, never writes to it. The Dev data you had before is
+kept in `Excalispace Dev (before copy)` (one copy, replaced each time). The item
+doesn't exist in the release app.
+
+The rule lives in `src-tauri/src/variant.rs`: only an optimised build with
+exactly the release bundle id is Release; everything else is Dev.
+
 ## Build the app for yourself
 
 ```sh
-npm run tauri build -- --bundles app
+npm run app:build        # same as: npm run tauri build -- --bundles app
 ```
 
 The app lands in `src-tauri/target/release/bundle/macos/Excalispace.app`. Drag it
@@ -61,7 +86,8 @@ preview step shows what will be created before anything is written.
 
 ## Where your data lives
 
-Canvas menu, **Show Data Folder** opens it in Finder.
+Canvas menu, **Show Data Folder** opens it in Finder. Excalispace Dev uses
+`Excalispace Dev/` instead, with the same layout.
 
 ```
 ~/Library/Application Support/Excalispace/
@@ -125,6 +151,7 @@ The sidebar search matches canvas names first, then words inside drawings
 11. `src/lib/commands.ts`, `src-tauri/src/menu.rs` — shortcuts and the native menu (same command ids).
 12. `src/lib/theme.ts`, `src-tauri/src/theme.rs` — View › Theme choice, saved in the web view, mirrored in the menu ticks and window appearance.
 13. `src/lib/spaces.ts`, `src/components/ColorPicker.tsx` — space colour changes and the palette.
+14. `src-tauri/src/variant.rs`, `src/lib/devVariant.ts` — Release vs Dev data folders and Copy Real Library into Dev.
 
 Tests: `npm test` (TypeScript) and `cargo test` in `src-tauri` (Rust).
 

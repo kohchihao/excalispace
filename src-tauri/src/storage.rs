@@ -1,6 +1,7 @@
 //! Local file storage for the library and its canvases.
 //!
-//! Layout under the OS data directory (macOS: ~/Library/Application Support):
+//! Layout under the OS data directory (macOS: ~/Library/Application Support).
+//! Release builds use `Excalispace/`; dev builds use `Excalispace Dev/` (see variant.rs):
 //!   Excalispace/library.json            spaces, folders, canvas metadata
 //!   Excalispace/scenes/<id>.excalidraw  one standard Excalidraw file per canvas
 //!   Excalispace/thumbnails/<id>.png     small preview per canvas (rebuilt on save)
@@ -20,13 +21,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use tauri::{AppHandle, Manager};
 
-const APP_DIR: &str = "Excalispace";
-
 type CmdResult<T> = Result<T, String>;
 
 pub(crate) fn root(app: &AppHandle) -> CmdResult<PathBuf> {
     let base = app.path().data_dir().map_err(|e| e.to_string())?;
-    let dir = base.join(APP_DIR);
+    let dir = base.join(crate::variant::of(app).data_folder());
     fs::create_dir_all(dir.join("scenes")).map_err(|e| e.to_string())?;
     fs::create_dir_all(dir.join("backups")).map_err(|e| e.to_string())?;
     fs::create_dir_all(dir.join("thumbnails")).map_err(|e| e.to_string())?;
