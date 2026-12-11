@@ -182,10 +182,8 @@ button {
 }
 /* The folder new canvases go into (last clicked). */
 .row.focused {
-  box-shadow: inset 2px 0 0 var(--space-color);
-}
-.row.focused .row-icon {
-  color: var(--space-color);
+  background: var(--hover);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 .chevron {
   width: 12px;
@@ -302,9 +300,36 @@ kbd {
   gap: 6px;
   padding-top: 8px;
   border-top: 1px solid var(--border);
-  flex-wrap: wrap;
+}
+/* One row of chips that scrolls sideways; the + button stays pinned after it. */
+.space-chips {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  /* Room for the active/drop outlines, which would otherwise be clipped. */
+  padding: 5px;
+  margin: -5px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.space-chips::-webkit-scrollbar {
+  display: none;
+}
+/* Fade the edges that have more chips past them. */
+.space-chips.more-left {
+  mask-image: linear-gradient(to right, transparent 0, #000 18px);
+}
+.space-chips.more-right {
+  mask-image: linear-gradient(to left, transparent 0, #000 18px);
+}
+.space-chips.more-left.more-right {
+  mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
 }
 .chip {
+  flex: none;
   width: 26px;
   height: 26px;
   border-radius: 8px;

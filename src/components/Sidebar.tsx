@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useDrag } from "../lib/drag";
+import { scrollToReveal } from "../lib/spaces";
 import { useApp } from "../lib/store";
 import { createSwipeTracker } from "../lib/swipe";
 import { useDrawingSearch } from "../lib/search";
@@ -227,23 +228,25 @@ function SpaceBar({ library }: { library: Library }) {
 
   return (
     <div className="spacebar">
-      {spaces.map((s, i) => (
-        <button
-          key={s.id}
-          className={`chip ${s.id === library.activeSpaceId ? "active" : ""} ${dropSpace === s.id ? "drop-into" : ""}`}
-          data-space-id={s.id}
-          style={{ ["--chip" as string]: s.color }}
-          title={i < 9 ? `${s.name}  ⌃${i + 1}` : s.name}
-          onClick={() => selectSpace(s.id)}
-          onDoubleClick={() => setEditing(s.id)}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            setMenu({ space: s, x: e.clientX, y: e.clientY });
-          }}
-        >
-          {s.icon}
-        </button>
-      ))}
+      <SpaceChips activeSpaceId={library.activeSpaceId} count={spaces.length}>
+        {spaces.map((s, i) => (
+          <button
+            key={s.id}
+            className={`chip ${s.id === library.activeSpaceId ? "active" : ""} ${dropSpace === s.id ? "drop-into" : ""}`}
+            data-space-id={s.id}
+            style={{ ["--chip" as string]: s.color }}
+            title={i < 9 ? `${s.name}  ⌃${i + 1}` : s.name}
+            onClick={() => selectSpace(s.id)}
+            onDoubleClick={() => setEditing(s.id)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu({ space: s, x: e.clientX, y: e.clientY });
+            }}
+          >
+            {s.icon}
+          </button>
+        ))}
+      </SpaceChips>
       <button className="chip add" aria-label="New space" title="New space" onClick={createSpace}>
         <PlusIcon />
       </button>
@@ -276,6 +279,59 @@ function SpaceBar({ library }: { library: Library }) {
           onClose={() => setPicker(null)}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * The row of space chips: one line that scrolls sideways (no wrapping), with
+ * faded edges when there are more chips out of view. The active chip is
+ * scrolled into view whenever the space changes (⌃1-9, ⌥⌘←/→, swipe, a new space).
+ */
+function SpaceChips({ activeSpaceId, count, children }: { activeSpaceId: string; count: number; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+
+  useEffect(() => {
+    const el = ref.current!;
+    const update = () =>
+      setEdges({ left: el.scrollLeft > 1, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 });
+    // Over the row, the wheel scrolls the row. A vertical wheel moves it sideways.
+    // Stopping the event here keeps the sidebar's two-finger "swipe to change
+    // space" from also firing while you scroll the chips. When the chips all
+    // fit, the event passes through and the swipe works as before.
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth + 1) return;
+      e.stopPropagation();
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+      }
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    el.addEventListener("wheel", onWheel, { passive: false });
+    const resize = new ResizeObserver(update);
+    resize.observe(el);
+    return () => {
+      el.removeEventListener("scroll", update);
+      el.removeEventListener("wheel", onWheel);
+      resize.disconnect();
+    };
+  }, [count]);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const chip = el?.querySelector<HTMLElement>(`[data-space-id="${CSS.escape(activeSpaceId)}"]`);
+    if (!el || !chip) return;
+    const itemLeft = chip.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
+    const left = scrollToReveal(el.scrollLeft, el.clientWidth, itemLeft, chip.offsetWidth);
+    if (left !== el.scrollLeft) el.scrollTo({ left, behavior: "smooth" });
+  }, [activeSpaceId, count]);
+
+  return (
+    <div ref={ref} className={`space-chips ${edges.left ? "more-left" : ""} ${edges.right ? "more-right" : ""}`}>
+      {children}
     </div>
   );
 }

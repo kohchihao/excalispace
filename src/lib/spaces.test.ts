@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SPACE_COLORS } from "./ids";
-import { setSpaceColor } from "./spaces";
+import { scrollToReveal, setSpaceColor } from "./spaces";
 import type { Library } from "./types";
 
 const lib: Library = {
@@ -26,5 +26,18 @@ describe("setSpaceColor", () => {
     expect(setSpaceColor(lib, "a", SPACE_COLORS[0])).toBe(lib);
     expect(setSpaceColor(lib, "missing", "#e5484d")).toBe(lib);
     expect(setSpaceColor(lib, "a", "red; background: url(x)")).toBe(lib);
+  });
+});
+
+describe("scrollToReveal", () => {
+  it("leaves a visible chip alone", () => {
+    expect(scrollToReveal(0, 200, 40, 26)).toBe(0);
+  });
+  it("scrolls right just enough to show a chip past the end", () => {
+    expect(scrollToReveal(0, 200, 300, 26)).toBe(300 + 26 + 8 - 200);
+  });
+  it("scrolls left to show a chip before the start, never below 0", () => {
+    expect(scrollToReveal(250, 200, 100, 26)).toBe(92);
+    expect(scrollToReveal(50, 200, 4, 26)).toBe(0);
   });
 });

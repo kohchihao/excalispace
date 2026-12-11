@@ -141,6 +141,13 @@ space chip to rename it, change its colour (ten colours; it tints the chip, the
 sidebar and the space's dot in ⌘O) or delete it. Archived canvases are in the Archive row at
 the bottom of the sidebar.
 
+The space chips sit in one row at the bottom of the sidebar. When there are more
+than fit, the row scrolls sideways (trackpad, or the mouse wheel over the row),
+faded edges show there are more, the **+** stays pinned at the end, and the
+active space's chip scrolls into view when you switch. Over the chip row the
+two-finger swipe scrolls the row; anywhere else in the sidebar it still switches
+spaces.
+
 The sidebar search matches canvas names first, then words inside drawings
 (text and frame names) across all spaces.
 
