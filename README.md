@@ -121,6 +121,10 @@ folder, laid out as `Space / Folder / Canvas.excalidraw` (archived ones under
 | ⇧⌘F | Focus mode (hides app chrome and Excalidraw's panels) |
 | ⌘S | Save now (saving is automatic anyway) |
 
+Hiding the sidebar and focus mode slide the sidebar and header in and out
+(about 200ms) instead of snapping. With Reduce motion turned on in macOS
+settings they switch at once.
+
 **View › Theme** switches between Light, Dark and Match System (the default,
 which follows your Mac's appearance). The choice applies to the sidebar, the
 title bar and every canvas, and is remembered between launches. Excalidraw's
@@ -167,6 +171,7 @@ The sidebar search matches canvas names first, then words inside drawings
 12. `src/lib/theme.ts`, `src-tauri/src/theme.rs` — View › Theme choice, saved in the web view, mirrored in the menu ticks and window appearance.
 13. `src/lib/spaces.ts`, `src/components/ColorPicker.tsx` — space colour changes and the palette.
 14. `src-tauri/src/variant.rs`, `src/lib/devVariant.ts` — Release vs Dev data folders and Copy Real Library into Dev.
+15. `src/lib/layout.ts`, "Layout animation" in `src/styles.css` — sidebar and header slide in and out; the editor re-measures when they stop.
 
 Tests: `npm test` (TypeScript) and `cargo test` in `src-tauri` (Rust).
 

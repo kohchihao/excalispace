@@ -9,6 +9,7 @@ import { commandForKey, runCommand, setSaveNowHandler } from "./lib/commands";
 import { useDrag } from "./lib/drag";
 import { hideNotice, useNotice } from "./lib/notice";
 import { flushLibrary, useApp } from "./lib/store";
+import { isLayoutTransition, LAYOUT_SETTLED, layoutFor } from "./lib/layout";
 import { initNativeTheme, useTheme } from "./lib/theme";
 import { ArchiveView } from "./views/ArchiveView";
 import { GridView } from "./views/GridView";
@@ -67,18 +68,34 @@ export function App() {
 
   const canvasId = library.lastCanvasBySpace[library.activeSpaceId];
   const canvas = library.nodes.find((n) => n.id === canvasId);
-  const showSidebar = !sidebarHidden && !focusMode;
+  const { sidebarOpen, headerShown } = layoutFor(sidebarHidden, focusMode);
   const spaceColor = library.spaces.find((s) => s.id === library.activeSpaceId)?.color;
+  const isMac = document.documentElement.classList.contains("is-mac");
+
+  // The sidebar and header stay mounted and animate closed (styles.css, "Layout
+  // animation"). The editor follows each frame through its own ResizeObserver;
+  // once the animation ends it is told to re-measure, so its idea of where the
+  // canvas sits on screen is exact.
+  const onTransitionEnd = (e: React.TransitionEvent) => {
+    const el = e.target as HTMLElement;
+    if (isLayoutTransition(e.propertyName, el.className)) window.dispatchEvent(new Event(LAYOUT_SETTLED));
+  };
 
   return (
-    <div className={`app ${focusMode ? "focus" : ""}`} style={{ ["--space-color" as string]: spaceColor }}>
-      {showSidebar && <Sidebar />}
+    <div
+      className={`app ${focusMode ? "focus" : ""} ${sidebarOpen ? "" : "no-sidebar"}`}
+      style={{ ["--space-color" as string]: spaceColor }}
+      onTransitionEnd={onTransitionEnd}
+    >
+      <div className={`sidebar-shell ${sidebarOpen ? "" : "closed"}`} inert={!sidebarOpen}>
+        <Sidebar />
+      </div>
       <main className="main">
-        {!focusMode && <Header canvas={canvas} view={view} />}
+        <div className={`header-shell ${headerShown ? "" : "closed"}`} inert={!headerShown}>
+          <Header canvas={canvas} view={view} />
+        </div>
         {/* On macOS the traffic lights sit over the content, so focus mode keeps a thin strip for them. */}
-        {focusMode && document.documentElement.classList.contains("is-mac") && (
-          <div className="focus-strip" data-tauri-drag-region />
-        )}
+        {isMac && <div className={`focus-strip ${focusMode ? "open" : ""}`} data-tauri-drag-region />}
         {view === "grid" ? (
           <GridView />
         ) : view === "archive" ? (

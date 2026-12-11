@@ -55,6 +55,53 @@ button {
   height: 100%;
 }
 
+/* ---------- Layout animation ----------
+   The sidebar and the header stay mounted and slide open or closed, so hiding
+   the sidebar (⌃⌘S) and focus mode don't snap. The sidebar keeps its full width
+   inside a shell whose width animates, pinned to the shell's right edge, so it
+   slides out to the left without its contents reflowing. The canvas card grows
+   with it; Excalidraw resizes along with it each frame and re-measures at the
+   end (LAYOUT_SETTLED in src/lib/layout.ts). */
+:root {
+  --layout-dur: 200ms;
+  --layout-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sidebar-shell {
+  position: relative;
+  flex: none;
+  width: var(--sidebar-w);
+  overflow: hidden;
+  transition: width var(--layout-dur) var(--layout-ease);
+}
+.sidebar-shell.closed {
+  width: 0;
+}
+.sidebar-shell > .sidebar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  transition: opacity var(--layout-dur) var(--layout-ease);
+}
+.sidebar-shell.closed > .sidebar {
+  opacity: 0.4;
+}
+.header-shell {
+  flex: none;
+  height: 40px;
+  overflow: hidden;
+  transition: height var(--layout-dur) var(--layout-ease), opacity var(--layout-dur) var(--layout-ease);
+}
+.header-shell.closed {
+  height: 0;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --layout-dur: 0.01ms;
+  }
+}
+
 /* ---------- Sidebar ---------- */
 .sidebar {
   width: var(--sidebar-w);
@@ -428,8 +475,12 @@ kbd {
   overflow: hidden;
   background: var(--card);
   box-shadow: 0 0 0 1px var(--border), 0 2px 10px rgba(0, 0, 0, 0.06);
+  transition:
+    margin var(--layout-dur) var(--layout-ease),
+    border-radius var(--layout-dur) var(--layout-ease),
+    box-shadow var(--layout-dur) var(--layout-ease);
 }
-.app:not(:has(.sidebar)) .main {
+.app.no-sidebar .main {
   margin-left: 8px;
 }
 .app.focus .main {
@@ -446,6 +497,7 @@ kbd {
   gap: 8px;
   padding: 0 14px;
   border-bottom: 1px solid var(--border);
+  transition: padding-left var(--layout-dur) var(--layout-ease);
 }
 .is-mac .header.no-sidebar {
   padding-left: 78px;
@@ -478,8 +530,12 @@ kbd {
 }
 
 .focus-strip {
-  height: 28px;
+  height: 0;
   flex: none;
+  transition: height var(--layout-dur) var(--layout-ease);
+}
+.focus-strip.open {
+  height: 28px;
 }
 
 .editor {
@@ -962,6 +1018,9 @@ html.vibrant,
 html.vibrant body,
 html.vibrant #root {
   background: transparent;
+}
+html.vibrant .app {
+  transition: background-color var(--layout-dur) var(--layout-ease);
 }
 html.vibrant .app.focus {
   background: var(--card);

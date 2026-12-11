@@ -6,9 +6,10 @@ import {
   getSceneVersion,
   serializeAsJSON,
 } from "@excalidraw/excalidraw";
-import type { AppState, BinaryFiles, ExcalidrawInitialDataState, LibraryItems } from "@excalidraw/excalidraw/types";
+import type { AppState, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawInitialDataState, LibraryItems } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import "@excalidraw/excalidraw/index.css";
+import { LAYOUT_SETTLED } from "../lib/layout";
 import { repairScene } from "../lib/scene";
 import { storage } from "../lib/storage";
 import { writeThumbnail } from "../lib/thumbnails";
@@ -130,8 +131,18 @@ export function CanvasView({ canvasId, theme, zen }: Props) {
   // Switching canvas (unmount) writes anything still pending.
   useEffect(() => () => void save(), [save]);
 
+  // After the sidebar or header finishes animating, re-measure where the canvas
+  // sits, so pointer positions line up exactly (see LAYOUT_SETTLED in App).
+  const api = useRef<ExcalidrawImperativeAPI | null>(null);
+  useEffect(() => {
+    const onSettled = () => api.current?.refresh();
+    window.addEventListener(LAYOUT_SETTLED, onSettled);
+    return () => window.removeEventListener(LAYOUT_SETTLED, onSettled);
+  }, []);
+
   return (
     <Excalidraw
+      excalidrawAPI={(a) => (api.current = a)}
       initialData={initialData}
       onChange={onChange}
       onLibraryChange={(items) => useApp.getState().setLibraryItems(items)}
