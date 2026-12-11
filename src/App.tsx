@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -9,20 +9,11 @@ import { commandForKey, runCommand, setSaveNowHandler } from "./lib/commands";
 import { useDrag } from "./lib/drag";
 import { hideNotice, useNotice } from "./lib/notice";
 import { flushLibrary, useApp } from "./lib/store";
+import { initNativeTheme, useTheme } from "./lib/theme";
 import { ArchiveView } from "./views/ArchiveView";
 import { GridView } from "./views/GridView";
 import { ImportDialog } from "./views/ImportDialog";
 import { JumpBar } from "./views/JumpBar";
-
-const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
-const useSystemTheme = () =>
-  useSyncExternalStore(
-    (cb) => {
-      darkQuery.addEventListener("change", cb);
-      return () => darkQuery.removeEventListener("change", cb);
-    },
-    () => (darkQuery.matches ? "dark" : "light"),
-  );
 
 const flushAll = async () => {
   await Promise.all([flushScenes(), flushLibrary()]);
@@ -34,10 +25,12 @@ export function App() {
   const sidebarHidden = useApp((s) => s.sidebarHidden);
   const focusMode = useApp((s) => s.focusMode);
   const view = useApp((s) => s.view);
-  const theme = useSystemTheme();
+  // View › Theme: Light, Dark, or follow the Mac (the default).
+  const theme = useTheme();
 
   useEffect(() => {
     void useApp.getState().init();
+    initNativeTheme();
     setSaveNowHandler(flushAll);
 
     // App shortcuts win over Excalidraw's for the few keys we use (capture phase).

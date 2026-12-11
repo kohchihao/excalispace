@@ -1,5 +1,6 @@
 import { exportAll, revealDataFolder } from "./exporter";
 import { useApp } from "./store";
+import { themeChoiceForCommand, useThemeChoice } from "./theme";
 
 /**
  * App commands. The native menu (src-tauri/src/menu.rs) sends these ids, and the
@@ -22,6 +23,9 @@ export type CommandId =
   | "prev-space"
   | "export-all"
   | "reveal-data"
+  | "theme-light"
+  | "theme-dark"
+  | "theme-system"
   | `space-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 let saveNow: () => Promise<void> = async () => {};
@@ -37,6 +41,10 @@ export function runCommand(id: string): void {
   const now = performance.now();
   if (now - (lastRun.get(id) ?? -Infinity) < DEDUPE_MS) return;
   lastRun.set(id, now);
+
+  // Theme works even before the library has loaded.
+  const themeChoice = themeChoiceForCommand(id);
+  if (themeChoice) return useThemeChoice.getState().setChoice(themeChoice);
 
   const app = useApp.getState();
   if (!app.library) return;

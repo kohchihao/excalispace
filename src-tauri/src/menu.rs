@@ -2,8 +2,10 @@
 //! shortcut) emits a "menu" event with that id, which the web view runs via
 //! src/lib/commands.ts. The ids must match `CommandId` there.
 
-use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu, SubmenuBuilder};
-use tauri::{AppHandle, Runtime};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu, SubmenuBuilder};
+use tauri::{AppHandle, Manager, Runtime};
+
+use crate::theme::ThemeMenu;
 
 /// Sidebar toggle: ⌃⌘S on macOS; Ctrl+Alt+S elsewhere (Linux/Windows have no ⌘).
 #[cfg(target_os = "macos")]
@@ -21,6 +23,7 @@ pub const COMMANDS: &[&str] = &[
     "new-canvas", "new-folder", "next-canvas", "prev-canvas", "save-now",
     "toggle-sidebar", "focus-mode", "jump", "move-to", "toggle-grid", "import",
     "next-space", "prev-space", "export-all", "reveal-data",
+    "theme-light", "theme-dark", "theme-system",
     "space-1", "space-2", "space-3", "space-4", "space-5", "space-6", "space-7", "space-8", "space-9",
 ];
 
@@ -66,6 +69,18 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let focus = item(app, "focus-mode", "Focus Mode", "CmdOrCtrl+Shift+F")?;
     let grid = item(app, "toggle-grid", "All Canvases", TOGGLE_GRID)?;
 
+    // View › Theme. Starts on Match System; the web view ticks the saved choice at launch.
+    let light = CheckMenuItem::with_id(app, "theme-light", "Light", true, false, None::<&str>)?;
+    let dark = CheckMenuItem::with_id(app, "theme-dark", "Dark", true, false, None::<&str>)?;
+    let system = CheckMenuItem::with_id(app, "theme-system", "Match System", true, true, None::<&str>)?;
+    let theme = SubmenuBuilder::new(app, "Theme")
+        .item(&light)
+        .item(&dark)
+        .separator()
+        .item(&system)
+        .build()?;
+    app.manage(ThemeMenu { items: vec![("light", light), ("dark", dark), ("system", system)] });
+
     // Put Toggle Sidebar / Focus Mode in the default View menu when there is one.
     let view = menu.items()?.into_iter().find_map(|k| match k {
         MenuItemKind::Submenu(s) if s.text().ok().as_deref() == Some("View") => Some(s),
@@ -73,10 +88,16 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     });
     let view: Submenu<R> = match view {
         Some(v) => {
-            v.prepend_items(&[&sidebar, &grid, &focus, &PredefinedMenuItem::separator(app)?])?;
+            v.prepend_items(&[&sidebar, &grid, &focus, &theme, &PredefinedMenuItem::separator(app)?])?;
             v
         }
-        None => SubmenuBuilder::new(app, "View").item(&sidebar).item(&grid).item(&focus).build()?,
+        None => SubmenuBuilder::new(app, "View")
+            .item(&sidebar)
+            .item(&grid)
+            .item(&focus)
+            .separator()
+            .item(&theme)
+            .build()?,
     };
 
     // Insert our menus before Window/Help so the order reads naturally.

@@ -3,6 +3,7 @@ mod import;
 mod menu;
 mod search;
 mod storage;
+mod theme;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -57,12 +58,17 @@ pub fn run() {
         .on_menu_event(|app, event| {
             let id = event.id().0.as_str();
             if menu::is_app_command(id) {
+                // Tick the picked theme straight away; the web view applies and saves it.
+                if let Some(choice) = theme::choice_for_menu_id(id) {
+                    let _ = theme::apply(app, choice);
+                }
                 let _ = app.emit("menu", id.to_string());
             }
         })
         .invoke_handler(tauri::generate_handler![
             js_log,
             window_style,
+            theme::apply_theme,
             storage::data_dir,
             storage::load_library,
             storage::save_library,

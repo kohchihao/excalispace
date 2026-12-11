@@ -95,6 +95,11 @@ folder, laid out as `Space / Folder / Canvas.excalidraw` (archived ones under
 | ⇧⌘F | Focus mode (hides app chrome and Excalidraw's panels) |
 | ⌘S | Save now (saving is automatic anyway) |
 
+**View › Theme** switches between Light, Dark and Match System (the default,
+which follows your Mac's appearance). The choice applies to the sidebar, the
+title bar and every canvas, and is remembered between launches. Excalidraw's
+own theme toggle is hidden so the two never disagree.
+
 Drag canvases and folders in the sidebar to reorder them, drop on a folder to
 move inside it, or drop on a space chip to move to that space. Double-click to
 rename. Right-click for pin, rename, move to, archive and delete. Right-click a
@@ -117,6 +122,7 @@ The sidebar search matches canvas names first, then words inside drawings
 9. `src-tauri/src/search.rs`, `src/lib/search.ts` — search inside drawings.
 10. `src/lib/exportPlan.ts`, `src/lib/exporter.ts`, `src-tauri/src/export.rs` — Export all and Show data folder.
 11. `src/lib/commands.ts`, `src-tauri/src/menu.rs` — shortcuts and the native menu (same command ids).
+12. `src/lib/theme.ts`, `src-tauri/src/theme.rs` — View › Theme choice, saved in the web view, mirrored in the menu ticks and window appearance.
 
 Tests: `npm test` (TypeScript) and `cargo test` in `src-tauri` (Rust).
 
