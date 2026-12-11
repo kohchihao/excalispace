@@ -21,6 +21,32 @@ export function orderAfterLast(siblings: { order: string }[]): string {
   return generateKeyBetween(last?.order ?? null, null);
 }
 
+/** Order key that places a new item before its first sibling (newest on top). */
+export function orderBeforeFirst(siblings: { order: string }[]): string {
+  const first = sortByOrder(siblings)[0];
+  return generateKeyBetween(null, first?.order ?? null);
+}
+
+/**
+ * Where a new canvas or folder goes. `focusedFolderId` is the folder last
+ * clicked in the sidebar (null = the space root, undefined = nothing clicked);
+ * it wins if it's still a live folder in this space. Otherwise the new item
+ * goes beside the open canvas.
+ */
+export function parentForNewItem(
+  nodes: LibraryNode[],
+  spaceId: Id,
+  focusedFolderId: Id | null | undefined,
+  openCanvasId: Id | undefined,
+): Id | null {
+  if (focusedFolderId === null) return null;
+  if (focusedFolderId !== undefined) {
+    const folder = nodes.find((n) => n.id === focusedFolderId);
+    if (folder && folder.kind === "folder" && folder.spaceId === spaceId && !isHidden(nodes, folder.id)) return folder.id;
+  }
+  return nodes.find((n) => n.id === openCanvasId)?.parentId ?? null;
+}
+
 /** The node and everything inside it. */
 export function descendantsOf(nodes: LibraryNode[], id: Id): LibraryNode[] {
   const out: LibraryNode[] = [];

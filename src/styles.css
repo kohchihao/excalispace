@@ -180,6 +180,13 @@ button {
 .row.active .row-icon {
   color: var(--space-color);
 }
+/* The folder new canvases go into (last clicked). */
+.row.focused {
+  box-shadow: inset 2px 0 0 var(--space-color);
+}
+.row.focused .row-icon {
+  color: var(--space-color);
+}
 .chevron {
   width: 12px;
   flex: none;

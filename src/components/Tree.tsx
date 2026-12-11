@@ -40,9 +40,11 @@ function TreeRow({ node, depth, activeCanvasId, onMenu }: RowProps) {
   const nodes = useApp((s) => s.library!.nodes);
   const editingId = useApp((s) => s.editingId);
   const confirmDeleteId = useApp((s) => s.confirmDeleteId);
+  const focused = useApp((s) => s.focusFolder?.clicked === true && s.focusFolder.folderId === node.id);
   const dragging = useDrag((s) => s.dragId === node.id);
   const drop = useDrag((s) => (s.hover?.kind === "row" && s.hover.id === node.id ? s.hover.zone : null));
-  const { openCanvas, toggleCollapsed, renameNode, setEditing, setConfirmDelete, deleteNode } = useApp.getState();
+  const { openCanvas, toggleCollapsed, renameNode, setEditing, setConfirmDelete, deleteNode, setFocusFolder } =
+    useApp.getState();
 
   const isFolder = node.kind === "folder";
   const open = isFolder && !node.collapsed;
@@ -78,14 +80,17 @@ function TreeRow({ node, depth, activeCanvasId, onMenu }: RowProps) {
         role="treeitem"
         aria-expanded={isFolder ? open : undefined}
         aria-selected={node.id === activeCanvasId}
-        className={`row ${node.id === activeCanvasId ? "active" : ""} ${dragging ? "drag-source" : ""} ${drop ? `drop-${drop}` : ""}`}
+        className={`row ${node.id === activeCanvasId ? "active" : ""} ${focused ? "focused" : ""} ${dragging ? "drag-source" : ""} ${drop ? `drop-${drop}` : ""}`}
         style={indent}
         data-node-id={node.id}
         onPointerDown={(e) => beginRowDrag(e, node.id)}
         onClick={() => {
           if (consumeDragClick()) return;
-          if (isFolder) toggleCollapsed(node.id);
-          else openCanvas(node.id);
+          if (isFolder) {
+            // Clicking a folder also makes it where new canvases go.
+            setFocusFolder(node.id);
+            toggleCollapsed(node.id);
+          } else openCanvas(node.id);
         }}
         onDoubleClick={() => setEditing(node.id)}
         onContextMenu={openMenu}

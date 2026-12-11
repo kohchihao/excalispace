@@ -10,6 +10,8 @@ import {
   descendantsOf,
   isHidden,
   orderAfterLast,
+  orderBeforeFirst,
+  parentForNewItem,
   placeNode,
   sortByOrder,
   type DropTarget,
@@ -60,6 +62,16 @@ function defaultLibrary(): Library {
 export type MainView = "canvas" | "grid" | "archive";
 /** The ⌘O bar: jump to anything, or pick where to move a canvas or folder. */
 export type Jump = { mode: "open" } | { mode: "move"; nodeId: Id };
+/**
+ * Where new canvases go: the folder last clicked in the sidebar (or the space
+ * root), or the folder of the canvas last opened. `clicked` marks a folder the
+ * user picked, which the sidebar highlights.
+ */
+export interface FocusFolder {
+  spaceId: Id;
+  folderId: Id | null;
+  clicked: boolean;
+}
 
 interface AppState {
   library: Library | null;
@@ -78,6 +90,9 @@ interface AppState {
   search: string;
   sidebarHidden: boolean;
   focusMode: boolean;
+  focusFolder: FocusFolder | null;
+  /** Make this folder (null = the space root) where new canvases go. */
+  setFocusFolder(folderId: Id | null): void;
 
   init(): Promise<void>;
   setSaveState(s: SaveState): void;
@@ -137,10 +152,11 @@ export const useApp = create<AppState>()((set, get) => {
     libraryTimer = setTimeout(() => void flushLibrary(), LIBRARY_SAVE_DELAY_MS);
   };
 
-  /** Where a new item goes when no folder is given: beside the open canvas. */
+  /** Where a new item goes when no folder is given: the folder in focus, else beside the open canvas. */
   const defaultParent = (lib: Library): Id | null => {
-    const activeId = lib.lastCanvasBySpace[lib.activeSpaceId];
-    return lib.nodes.find((n) => n.id === activeId)?.parentId ?? null;
+    const focus = get().focusFolder;
+    const focused = focus && focus.spaceId === lib.activeSpaceId ? focus.folderId : undefined;
+    return parentForNewItem(lib.nodes, lib.activeSpaceId, focused, lib.lastCanvasBySpace[lib.activeSpaceId]);
   };
 
   const addNode = (kind: LibraryNode["kind"], parentId: Id | null | undefined) => {
@@ -154,12 +170,17 @@ export const useApp = create<AppState>()((set, get) => {
         parentId: parent,
         kind,
         name: kind === "canvas" ? "Untitled" : "New folder",
-        order: orderAfterLast(childrenOf(lib.nodes, lib.activeSpaceId, parent)),
+        // Newest canvases at the top of their folder; folders still go at the end.
+        order:
+          kind === "canvas"
+            ? orderBeforeFirst(childrenOf(lib.nodes, lib.activeSpaceId, parent))
+            : orderAfterLast(childrenOf(lib.nodes, lib.activeSpaceId, parent)),
         createdAt: now,
         updatedAt: now,
       };
-      // Make sure the new item is visible: expand the folder it lands in.
-      const nodes = lib.nodes.map((n) => (n.id === parent ? { ...n, collapsed: false } : n));
+      // Make sure the new item is visible: expand the folder it lands in and the ones above it.
+      const toOpen = new Set(parent ? [parent, ...ancestorsOf(lib.nodes, parent).map((a) => a.id)] : []);
+      const nodes = lib.nodes.map((n) => (toOpen.has(n.id) && n.collapsed ? { ...n, collapsed: false } : n));
       return {
         ...lib,
         nodes: [...nodes, node],
@@ -183,6 +204,12 @@ export const useApp = create<AppState>()((set, get) => {
     search: "",
     sidebarHidden: false,
     focusMode: false,
+    focusFolder: null,
+
+    setFocusFolder(folderId) {
+      const lib = get().library;
+      if (lib) set({ focusFolder: { spaceId: lib.activeSpaceId, folderId, clicked: true } });
+    },
 
     async init() {
       try {
@@ -288,6 +315,8 @@ export const useApp = create<AppState>()((set, get) => {
       update((lib) => {
         const node = lib.nodes.find((n) => n.id === id);
         if (!node) return lib;
+        // Opening a canvas makes its folder the place new canvases go.
+        set({ focusFolder: { spaceId: node.spaceId, folderId: node.parentId, clicked: false } });
         return {
           ...lib,
           activeSpaceId: node.spaceId,

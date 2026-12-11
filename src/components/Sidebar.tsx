@@ -105,7 +105,8 @@ export function Sidebar() {
         </button>
       </div>
 
-      <div className="scroll">
+      {/* Clicking the empty space under the tree sends new canvases to the space root. */}
+      <div className="scroll" onClick={(e) => e.target === e.currentTarget && useApp.getState().setFocusFolder(null)}>
         {search ? (
           <SearchResults library={library} query={search} activeCanvasId={activeCanvasId} />
         ) : (
@@ -117,7 +118,7 @@ export function Sidebar() {
             <PlusIcon />
           </span>
           <span className="row-name">New canvas</span>
-          <kbd>{mod}T</kbd>
+          <kbd>{mod}N</kbd>
         </button>
       </div>
 

@@ -39,10 +39,22 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     // Start from the platform default (app, Edit with copy/paste, Window, …) and add ours.
     let menu = Menu::default(app)?;
 
-    let canvas = SubmenuBuilder::new(app, "Canvas")
-        .item(&item(app, "new-canvas", "New Canvas", "CmdOrCtrl+T")?)
-        .item(&item(app, "new-folder", "New Folder", "CmdOrCtrl+Shift+N")?)
-        .separator()
+    let new_canvas = item(app, "new-canvas", "New Canvas", "CmdOrCtrl+N")?;
+    let new_folder = item(app, "new-folder", "New Folder", "CmdOrCtrl+Shift+N")?;
+
+    // New Canvas / New Folder go at the top of the File menu when the platform
+    // has one (macOS), otherwise at the top of our Canvas menu. ⌘T also makes a
+    // canvas; the web view handles it (src/lib/commands.ts).
+    let file = menu.items()?.into_iter().find_map(|k| match k {
+        MenuItemKind::Submenu(s) if s.text().ok().as_deref() == Some("File") => Some(s),
+        _ => None,
+    });
+    let mut canvas = SubmenuBuilder::new(app, "Canvas");
+    match &file {
+        Some(f) => f.prepend_items(&[&new_canvas, &new_folder, &PredefinedMenuItem::separator(app)?])?,
+        None => canvas = canvas.item(&new_canvas).item(&new_folder).separator(),
+    }
+    let canvas = canvas
         .item(&item(app, "jump", "Go to…", "CmdOrCtrl+O")?)
         .item(&item(app, "move-to", "Move Canvas to…", "CmdOrCtrl+Shift+M")?)
         .separator()

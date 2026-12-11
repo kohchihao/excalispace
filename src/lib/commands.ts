@@ -104,7 +104,8 @@ export function commandForKey(e: KeyboardEvent): CommandId | null {
   if (e.ctrlKey && e.code === "Tab") return e.shiftKey ? "prev-canvas" : "next-canvas";
   if (isMac ? e.ctrlKey && e.metaKey && e.code === "KeyS" : e.ctrlKey && e.altKey && e.code === "KeyS")
     return "toggle-sidebar";
-  if (mod && !e.shiftKey && !e.altKey && e.code === "KeyT") return "new-canvas";
+  // ⌘N is the main shortcut (File › New Canvas); ⌘T still works, as before.
+  if (mod && !e.shiftKey && !e.altKey && (e.code === "KeyN" || e.code === "KeyT")) return "new-canvas";
   if (mod && e.shiftKey && e.code === "KeyN") return "new-folder";
   if (mod && e.shiftKey && e.code === "KeyF") return "focus-mode";
   if (mod && !e.shiftKey && !e.altKey && e.code === "KeyS") return "save-now";

@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { archivedRoots, canvasesInOrder, childrenOf, dropTargetFor, fuzzyScore, isHidden, placeNode } from "./tree";
+import {
+  archivedRoots,
+  canvasesInOrder,
+  childrenOf,
+  dropTargetFor,
+  fuzzyScore,
+  isHidden,
+  orderBeforeFirst,
+  parentForNewItem,
+  placeNode,
+} from "./tree";
 import type { LibraryNode } from "./types";
 
 const node = (id: string, kind: LibraryNode["kind"], parentId: string | null, order: string, extra: Partial<LibraryNode> = {}): LibraryNode => ({
@@ -93,5 +103,32 @@ describe("fuzzyScore", () => {
     expect(fuzzyScore("Architecture", "xyz")).toBeNull();
     expect(fuzzyScore("Architecture", "arch")!).toBeGreaterThan(fuzzyScore("Search archive", "arch")!);
     expect(fuzzyScore("Import flow", "imfl")).not.toBeNull();
+  });
+});
+
+describe("new canvases", () => {
+  it("go into the folder last clicked, if it is still there", () => {
+    expect(parentForNewItem(base, "s1", "f2", "c1")).toBe("f2");
+    expect(parentForNewItem(base, "s1", "sub", "c3")).toBe("sub");
+  });
+
+  it("go to the space root when the root was clicked", () => {
+    expect(parentForNewItem(base, "s1", null, "c1")).toBeNull();
+  });
+
+  it("fall back to the open canvas's folder", () => {
+    expect(parentForNewItem(base, "s1", undefined, "c1")).toBe("f1");
+    expect(parentForNewItem(base, "s1", "gone", "c4")).toBe("sub");
+    expect(parentForNewItem(base, "s1", "c2", "c3")).toBeNull(); // a canvas isn't a folder
+    const archived = base.map((n) => (n.id === "f2" ? { ...n, archivedAt: 1 } : n));
+    expect(parentForNewItem(archived, "s1", "f2", "c1")).toBe("f1");
+    expect(parentForNewItem(base, "s2", "f2", undefined)).toBeNull(); // folder from another space
+  });
+
+  it("are ordered before the first sibling, keeping the rest in place", () => {
+    const order = orderBeforeFirst(childrenOf(base, "s1", "f1"));
+    const out = [...base, node("new", "canvas", "f1", order)];
+    expect(names(out, "f1")).toEqual(["sub", "new", "c1", "c2"]);
+    expect(orderBeforeFirst([])).toBe("a0");
   });
 });
