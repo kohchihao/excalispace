@@ -5,6 +5,7 @@ import { createSwipeTracker } from "../lib/swipe";
 import { useDrawingSearch } from "../lib/search";
 import { ancestorsOf, isHidden, sortByOrder } from "../lib/tree";
 import type { Library, Space } from "../lib/types";
+import { ColorPicker } from "./ColorPicker";
 import { ArchiveIcon, CanvasIcon, GridIcon, ImportIcon, PlusIcon, SearchIcon, SidebarIcon } from "./icons";
 import { Highlight } from "./Highlight";
 import { InlineInput } from "./InlineInput";
@@ -197,8 +198,9 @@ function SearchResults({ library, query, activeCanvasId }: { library: Library; q
 function SpaceBar({ library }: { library: Library }) {
   const confirmDeleteId = useApp((s) => s.confirmDeleteId);
   const dropSpace = useDrag((s) => (s.hover?.kind === "space" ? s.hover.id : null));
-  const { selectSpace, createSpace, setEditing, setConfirmDelete, deleteSpace } = useApp.getState();
+  const { selectSpace, createSpace, setEditing, setConfirmDelete, deleteSpace, setSpaceColor } = useApp.getState();
   const [menu, setMenu] = useState<{ space: Space; x: number; y: number } | null>(null);
+  const [picker, setPicker] = useState<{ space: Space; x: number; y: number } | null>(null);
   const spaces = sortByOrder(library.spaces);
   const doomed = spaces.find((s) => s.id === confirmDeleteId);
 
@@ -254,10 +256,20 @@ function SpaceBar({ library }: { library: Library }) {
                 setEditing(menu.space.id);
               },
             },
+            { label: "Change colour…", onSelect: () => setPicker(menu) },
             ...(spaces.length > 1
               ? [{ label: "Delete space…", danger: true, onSelect: () => setConfirmDelete(menu.space.id) }]
               : []),
           ]}
+        />
+      )}
+      {picker && (
+        <ColorPicker
+          x={picker.x}
+          y={picker.y}
+          current={library.spaces.find((s) => s.id === picker.space.id)?.color ?? picker.space.color}
+          onPick={(color) => setSpaceColor(picker.space.id, color)}
+          onClose={() => setPicker(null)}
         />
       )}
     </div>

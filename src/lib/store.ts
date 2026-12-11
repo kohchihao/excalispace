@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { iconFor, newId, SPACE_COLORS } from "./ids";
+import { setSpaceColor as recolorSpace } from "./spaces";
 import { storage } from "./storage";
 import { ensureThumbnail } from "./thumbnails";
 import {
@@ -92,6 +93,7 @@ interface AppState {
   stepSpace(direction: 1 | -1): void;
   createSpace(): void;
   renameSpace(id: Id, name: string): void;
+  setSpaceColor(id: Id, color: string): void;
   deleteSpace(id: Id): void;
 
   openCanvas(id: Id): void;
@@ -256,6 +258,10 @@ export const useApp = create<AppState>()((set, get) => {
         }));
       }
       set({ editingId: null });
+    },
+
+    setSpaceColor(id, color) {
+      update((lib) => recolorSpace(lib, id, color));
     },
 
     deleteSpace(id) {

@@ -350,6 +350,41 @@ kbd {
   color: #fff;
 }
 
+/* Space colour picker (right-click a space chip › Change colour…). */
+.color-picker {
+  min-width: 0;
+  padding: 8px 10px 10px;
+}
+.color-picker-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(5, 28px);
+  gap: 6px;
+}
+.swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--swatch);
+  /* A thin inner edge keeps light swatches visible on the white card. */
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+.swatch:hover {
+  filter: brightness(1.08);
+}
+.swatch.selected,
+.swatch:focus-visible {
+  outline: 2px solid var(--swatch);
+  outline-offset: 2px;
+}
+
 /* ---------- Main card ---------- */
 .main {
   flex: 1;

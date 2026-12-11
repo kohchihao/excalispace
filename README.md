@@ -103,7 +103,8 @@ own theme toggle is hidden so the two never disagree.
 Drag canvases and folders in the sidebar to reorder them, drop on a folder to
 move inside it, or drop on a space chip to move to that space. Double-click to
 rename. Right-click for pin, rename, move to, archive and delete. Right-click a
-space chip to rename or delete it. Archived canvases are in the Archive row at
+space chip to rename it, change its colour (ten colours; it tints the chip, the
+sidebar and the space's dot in ⌘O) or delete it. Archived canvases are in the Archive row at
 the bottom of the sidebar.
 
 The sidebar search matches canvas names first, then words inside drawings
@@ -123,6 +124,7 @@ The sidebar search matches canvas names first, then words inside drawings
 10. `src/lib/exportPlan.ts`, `src/lib/exporter.ts`, `src-tauri/src/export.rs` — Export all and Show data folder.
 11. `src/lib/commands.ts`, `src-tauri/src/menu.rs` — shortcuts and the native menu (same command ids).
 12. `src/lib/theme.ts`, `src-tauri/src/theme.rs` — View › Theme choice, saved in the web view, mirrored in the menu ticks and window appearance.
+13. `src/lib/spaces.ts`, `src/components/ColorPicker.tsx` — space colour changes and the palette.
 
 Tests: `npm test` (TypeScript) and `cargo test` in `src-tauri` (Rust).
 
