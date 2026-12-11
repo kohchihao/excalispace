@@ -125,12 +125,13 @@ Hiding the sidebar and focus mode slide the sidebar and header in and out
 (about 200ms) instead of snapping. With Reduce motion turned on in macOS
 settings they switch at once.
 
-On macOS the sidebar button sits on the traffic-light row, right after the
-green button, and stays in that spot whether the sidebar is open or closed
+On macOS the traffic lights, the sidebar button and the breadcrumbs share one
+row across the top (the sidebar's top row too). The sidebar button sits right
+after the green button, and stays in that spot whether the sidebar is open or closed
 (in full screen it moves to the corner). The app measures where macOS put the
 buttons, so it follows their size on any macOS version. To nudge it, change
 `TOGGLE_GAP`, `TOGGLE_SIZE` or `AFTER_TOGGLE` in `src/lib/windowChrome.ts`, or
-the buttons' own spot with `trafficLightPosition` (x 16, y 20) in
+the buttons' own spot with `trafficLightPosition` (x 16, y 28) in
 `src-tauri/tauri.macos.conf.json`.
 
 **View › Theme** switches between Light, Dark and Match System (the default,

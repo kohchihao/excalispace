@@ -1,6 +1,9 @@
 /* Excalispace shell. Arc-style: a tinted sidebar and the canvas on a rounded card. */
 :root {
   --sidebar-w: 264px;
+  /* Height of the breadcrumb bar; on macOS it is sized so its centre line
+     matches the traffic lights' (see .is-mac below). */
+  --header-h: 40px;
   --bg: #e9e8ee;
   --card: #ffffff;
   --text: #1d1d22;
@@ -88,7 +91,7 @@ button {
 }
 .header-shell {
   flex: none;
-  height: 40px;
+  height: var(--header-h);
   overflow: hidden;
   transition: height var(--layout-dur) var(--layout-ease), opacity var(--layout-dur) var(--layout-ease);
 }
@@ -121,17 +124,24 @@ button {
   padding-right: 2px;
 }
 
-/* macOS: the title bar row is centred on the traffic lights, and starts after
-   them and the sidebar button (--chrome-* come from src/lib/windowChrome.ts). */
+/* macOS: one row across the top. The traffic lights, the sidebar button, the
+   sidebar's top row and the breadcrumbs share one centre line, the lights'
+   (--chrome-* come from src/lib/windowChrome.ts). The breadcrumb bar starts 8px
+   down, inside the canvas card, so its height is twice the distance from there
+   to that line; the sidebar's top row copies the same 8px + bar. */
+.is-mac {
+  --header-h: max(32px, calc((var(--chrome-center, 28px) - 8px) * 2));
+}
 .is-mac .titlebar {
-  height: calc(var(--chrome-center, 20px) * 2);
+  height: calc(var(--header-h) + 8px);
+  padding-top: 8px;
   padding-left: calc(var(--chrome-reserve, 118px) - 8px);
 }
 .window-toggle {
   position: fixed;
   z-index: 40;
   left: var(--toggle-left, 84px);
-  top: calc(var(--chrome-center, 20px) - 13px);
+  top: calc(var(--chrome-center, 28px) - 13px);
   transition: opacity var(--layout-dur) var(--layout-ease);
 }
 .window-toggle.hidden {
@@ -502,7 +512,7 @@ kbd {
 }
 
 .header {
-  height: 40px;
+  height: var(--header-h);
   flex: none;
   display: flex;
   align-items: center;
@@ -547,7 +557,8 @@ kbd {
   transition: height var(--layout-dur) var(--layout-ease);
 }
 .focus-strip.open {
-  height: 28px;
+  /* Clear the traffic lights: their centre line plus half a button and a bit. */
+  height: calc(var(--chrome-center, 28px) + 14px);
 }
 
 .editor {

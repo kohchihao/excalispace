@@ -17,8 +17,12 @@ export const TOGGLE_GAP = 10;
 export const TOGGLE_SIZE = 26;
 /** Space after the sidebar button before the next thing on the row (px). */
 export const AFTER_TOGGLE = 8;
-/** Used until the measurement arrives, or if it fails (matches macOS 26 with x 16, y 20). */
-export const FALLBACK_LIGHTS: TrafficLights = { centerY: 20, right: 74 };
+/**
+ * Used until the measurement arrives, if it fails, and for the row's centre in
+ * full screen. Matches macOS 26 with trafficLightPosition x 16, y 28, where the
+ * lights' centre lines up with the breadcrumbs (8px card margin + half of 40px).
+ */
+export const FALLBACK_LIGHTS: TrafficLights = { centerY: 28, right: 74 };
 /** Full screen hides the traffic lights; the button moves to the corner. */
 const FULL_SCREEN_LEFT = 12;
 
