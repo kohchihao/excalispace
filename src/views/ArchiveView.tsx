@@ -1,7 +1,5 @@
-import { useState } from "react";
 import { useApp } from "../lib/store";
 import { archivedRoots, descendantsOf } from "../lib/tree";
-import type { Id } from "../lib/types";
 import { CanvasIcon, FolderIcon } from "../components/icons";
 import { relativeTime } from "../lib/time";
 
@@ -12,8 +10,7 @@ import { relativeTime } from "../lib/time";
  */
 export function ArchiveView() {
   const library = useApp((s) => s.library!);
-  const { restoreNode, deleteNode } = useApp.getState();
-  const [confirmId, setConfirmId] = useState<Id | null>(null);
+  const { restoreNode, setConfirmDelete } = useApp.getState();
   const items = archivedRoots(library.nodes, library.activeSpaceId);
 
   if (items.length === 0) return <div className="page"><div className="empty">Nothing archived in this space.</div></div>;
@@ -32,26 +29,12 @@ export function ArchiveView() {
                 {inside > 0 ? `${inside} item${inside === 1 ? "" : "s"} inside · ` : ""}
                 archived {relativeTime(n.archivedAt!).toLowerCase()}
               </span>
-              {confirmId === n.id ? (
-                <>
-                  <span className="confirm-text">Delete for good?</span>
-                  <button className="btn danger" onClick={() => deleteNode(n.id)}>
-                    Delete
-                  </button>
-                  <button className="btn" autoFocus onClick={() => setConfirmId(null)}>
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button className="btn" onClick={() => restoreNode(n.id)}>
-                    Restore
-                  </button>
-                  <button className="btn ghost-danger" onClick={() => setConfirmId(n.id)}>
-                    Delete…
-                  </button>
-                </>
-              )}
+              <button className="btn" onClick={() => restoreNode(n.id)}>
+                Restore
+              </button>
+              <button className="btn ghost-danger" onClick={() => setConfirmDelete(n.id)}>
+                Delete…
+              </button>
             </div>
           );
         })}

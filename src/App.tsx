@@ -3,6 +3,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CanvasView, flushScenes } from "./components/CanvasView";
+import { DeleteConfirm } from "./components/DeleteConfirm";
 import { Header } from "./components/Header";
 import { SidebarIcon } from "./components/icons";
 import { Sidebar } from "./components/Sidebar";
@@ -39,6 +40,8 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       const cmd = commandForKey(e);
       if (!cmd) return;
+      // A confirmation dialog is up: leave its keys alone.
+      if (document.querySelector('[aria-modal="true"]')) return;
       e.preventDefault();
       e.stopPropagation();
       runCommand(cmd);
@@ -126,6 +129,7 @@ export function App() {
       </main>
       <JumpBar />
       <ImportDialog />
+      <DeleteConfirm />
       <DragGhost />
       <NoticeBar />
     </div>

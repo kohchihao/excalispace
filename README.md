@@ -151,7 +151,10 @@ Drag canvases and folders in the sidebar to reorder them, drop on a folder to
 move inside it, or drop on a space chip to move to that space. Double-click to
 rename. Right-click for pin, rename, move to, archive and delete. Right-click a
 space chip to rename it, change its colour (ten colours; it tints the chip, the
-sidebar and the space's dot in ⌘O) or delete it. Archived canvases are in the Archive row at
+sidebar and the space's dot in ⌘O) or delete it. Deleting a canvas, folder or space asks first in a dialog in the
+middle of the window; for canvases and folders it also offers Archive instead,
+which keeps the files. Cancel has focus, so Return only deletes once you Tab to
+Delete. Archived canvases are in the Archive row at
 the bottom of the sidebar.
 
 The space chips sit in one row at the bottom of the sidebar. When there are more
@@ -182,6 +185,7 @@ The sidebar search matches canvas names first, then words inside drawings
 14. `src-tauri/src/variant.rs`, `src/lib/devVariant.ts` — Release vs Dev data folders and Copy Real Library into Dev.
 15. `src/lib/layout.ts`, "Layout animation" in `src/styles.css` — sidebar and header slide in and out; the editor re-measures when they stop.
 16. `src/lib/windowChrome.ts`, `src-tauri/src/window_chrome.rs` — macOS sidebar button lined up with the measured traffic lights.
+17. `src/components/ConfirmDialog.tsx`, `src/components/DeleteConfirm.tsx`, `src/lib/deleteCopy.ts` — the centred delete confirmation and its wording.
 
 Tests: `npm test` (TypeScript) and `cargo test` in `src-tauri` (Rust).
 

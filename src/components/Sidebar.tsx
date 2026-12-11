@@ -204,30 +204,11 @@ function SearchResults({ library, query, activeCanvasId }: { library: Library; q
 }
 
 function SpaceBar({ library }: { library: Library }) {
-  const confirmDeleteId = useApp((s) => s.confirmDeleteId);
   const dropSpace = useDrag((s) => (s.hover?.kind === "space" ? s.hover.id : null));
-  const { selectSpace, createSpace, setEditing, setConfirmDelete, deleteSpace, setSpaceColor } = useApp.getState();
+  const { selectSpace, createSpace, setEditing, setConfirmDelete, setSpaceColor } = useApp.getState();
   const [menu, setMenu] = useState<{ space: Space; x: number; y: number } | null>(null);
   const [picker, setPicker] = useState<{ space: Space; x: number; y: number } | null>(null);
   const spaces = sortByOrder(library.spaces);
-  const doomed = spaces.find((s) => s.id === confirmDeleteId);
-
-  if (doomed) {
-    const count = library.nodes.filter((n) => n.spaceId === doomed.id && n.kind === "canvas").length;
-    return (
-      <div className="spacebar confirm">
-        <span className="confirm-text">
-          Delete space “{doomed.name}” and its {count} canvas{count === 1 ? "" : "es"}?
-        </span>
-        <button className="btn danger" onClick={() => deleteSpace(doomed.id)}>
-          Delete
-        </button>
-        <button className="btn" autoFocus onClick={() => setConfirmDelete(null)}>
-          Cancel
-        </button>
-      </div>
-    );
-  }
 
   return (
     <div className="spacebar">

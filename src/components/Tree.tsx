@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { beginRowDrag, consumeDragClick, useDrag } from "../lib/drag";
 import { useApp } from "../lib/store";
-import { childrenOf, descendantsOf } from "../lib/tree";
+import { childrenOf } from "../lib/tree";
 import type { Id, LibraryNode } from "../lib/types";
 import { CanvasIcon, ChevronIcon, DotsIcon, FolderIcon } from "./icons";
 import { InlineInput } from "./InlineInput";
@@ -39,34 +39,16 @@ interface RowProps {
 function TreeRow({ node, depth, activeCanvasId, onMenu }: RowProps) {
   const nodes = useApp((s) => s.library!.nodes);
   const editingId = useApp((s) => s.editingId);
-  const confirmDeleteId = useApp((s) => s.confirmDeleteId);
   const focused = useApp((s) => s.focusFolder?.clicked === true && s.focusFolder.folderId === node.id);
   const dragging = useDrag((s) => s.dragId === node.id);
   const drop = useDrag((s) => (s.hover?.kind === "row" && s.hover.id === node.id ? s.hover.zone : null));
-  const { openCanvas, toggleCollapsed, renameNode, setEditing, setConfirmDelete, deleteNode, setFocusFolder } =
+  const { openCanvas, toggleCollapsed, renameNode, setEditing, setFocusFolder } =
     useApp.getState();
 
   const isFolder = node.kind === "folder";
   const open = isFolder && !node.collapsed;
   const children = isFolder ? childrenOf(nodes, node.spaceId, node.id) : [];
   const indent = { paddingLeft: 8 + depth * 14 };
-
-  if (confirmDeleteId === node.id) {
-    const inside = descendantsOf(nodes, node.id).length - 1;
-    return (
-      <div className="row confirm" style={indent}>
-        <span className="confirm-text">
-          Delete “{node.name}”{inside > 0 ? ` and ${inside} item${inside === 1 ? "" : "s"} inside` : ""}?
-        </span>
-        <button className="btn danger" onClick={() => deleteNode(node.id)}>
-          Delete
-        </button>
-        <button className="btn" autoFocus onClick={() => setConfirmDelete(null)}>
-          Cancel
-        </button>
-      </div>
-    );
-  }
 
   const openMenu = (e: React.MouseEvent) => {
     e.preventDefault();
