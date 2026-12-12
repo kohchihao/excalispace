@@ -21,8 +21,10 @@ export function Header({ canvas, view }: { canvas: LibraryNode | undefined; view
   const sidebarHidden = useApp((s) => s.sidebarHidden);
   const space = library.spaces.find((s) => s.id === library.activeSpaceId)!;
   const folders = canvas && view === "canvas" ? ancestorsOf(library.nodes, canvas.id) : [];
-  const crumbs = [space.name, ...folders.map((f) => f.name)];
-  const current = view === "canvas" ? (canvas?.name ?? "No canvas") : VIEW_TITLE[view];
+  // With no canvas open the space name alone is the title.
+  const emptyCanvas = view === "canvas" && !canvas;
+  const crumbs = emptyCanvas ? [] : [space.name, ...folders.map((f) => f.name)];
+  const current = emptyCanvas ? space.name : view === "canvas" ? canvas!.name : VIEW_TITLE[view];
 
   return (
     <header className={`header ${sidebarHidden ? "no-sidebar" : ""}`} data-tauri-drag-region>
