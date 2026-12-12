@@ -9,19 +9,19 @@ Not sure? Apple menu › About This Mac. "Chip: Apple M…" means Apple silicon.
 
 ## Opening it the first time
 
-This build is **not signed or notarised** by Apple, so macOS will stop it the first time.
+This build is ad-hoc signed but **not notarised** by Apple, so macOS will stop it the first time.
 
 1. Open the `.dmg` and drag **Excalispace** into **Applications**.
 2. Open it once. macOS says it can't check the app. Click **Done** (not Move to Trash).
 3. Open **System Settings › Privacy & Security**, scroll down, and click **Open Anyway** next to Excalispace. Confirm with your password.
 
-If macOS says the app "is damaged", that is the quarantine flag on a downloaded unsigned app. Clear it in Terminal, then open the app again:
+If macOS says the app "is damaged", that is the quarantine flag on a downloaded app that is not notarised. Clear it in Terminal, then open the app again:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Excalispace.app
 ```
 
-**On a work laptop:** a Mac managed by your company (MDM, Jamf, Kandji and the like) may block unsigned apps completely, and "Open Anyway" may be missing. Only your IT team can allow it.
+**On a work laptop:** a Mac managed by your company (MDM, Jamf, Kandji and the like) may block apps that are not notarised, and "Open Anyway" may be missing. Only your IT team can allow it.
 
 ## What's in it
 
