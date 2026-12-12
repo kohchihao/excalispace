@@ -4,6 +4,7 @@ import {
   canvasesInOrder,
   childrenOf,
   copyName,
+  deletesOpenCanvas,
   orderAfter,
   stepOrder,
   dropTargetFor,
@@ -162,5 +163,23 @@ describe("duplicate and reorder helpers", () => {
     expect(right > "a2").toBe(true);
     expect(stepOrder(items, "x", -1)).toBeNull();
     expect(stepOrder(items, "z", 1)).toBeNull();
+  });
+});
+
+describe("deletesOpenCanvas", () => {
+  const nodes = [
+    node("f", "folder", null, "a0"),
+    node("c1", "canvas", "f", "a0"),
+    node("c2", "canvas", null, "a1"),
+  ];
+  it("is true for the open canvas itself", () => {
+    expect(deletesOpenCanvas(nodes, "c2", "c2")).toBe(true);
+  });
+  it("is true for a folder that holds the open canvas", () => {
+    expect(deletesOpenCanvas(nodes, "c1", "f")).toBe(true);
+  });
+  it("is false for another canvas, or when no canvas is open", () => {
+    expect(deletesOpenCanvas(nodes, "c1", "c2")).toBe(false);
+    expect(deletesOpenCanvas(nodes, undefined, "c2")).toBe(false);
   });
 });

@@ -7,6 +7,7 @@ import {
   ancestorsOf,
   canvasesInOrder,
   childrenOf,
+  deletesOpenCanvas,
   descendantsOf,
   isHidden,
   orderAfterLast,
@@ -416,8 +417,11 @@ export const useApp = create<AppState>()((set, get) => {
       if (!lib) return;
       const doomed = descendantsOf(lib.nodes, id);
       const doomedIds = new Set(doomed.map((n) => n.id));
+      // Deleting the open canvas shows the space's canvas grid, not some other canvas.
+      const openId = get().view === "canvas" ? lib.lastCanvasBySpace[lib.activeSpaceId] : undefined;
+      const toGrid = deletesOpenCanvas(lib.nodes, openId, id);
       update((l) => fixActiveCanvases({ ...l, nodes: l.nodes.filter((n) => !doomedIds.has(n.id)) }));
-      set({ confirmDeleteId: null });
+      set(toGrid ? { confirmDeleteId: null, view: "grid", editingId: null } : { confirmDeleteId: null });
       for (const n of doomed) if (n.kind === "canvas") void storage.deleteScene(n.id);
     },
 

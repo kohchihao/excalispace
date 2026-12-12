@@ -48,6 +48,12 @@ export function parentForNewItem(
 }
 
 /** The node and everything inside it. */
+/** True when deleting `id` (with what's inside it) removes the canvas that is open. */
+export function deletesOpenCanvas(nodes: LibraryNode[], openCanvasId: Id | undefined, id: Id): boolean {
+  if (!openCanvasId) return false;
+  return descendantsOf(nodes, id).some((n) => n.id === openCanvasId);
+}
+
 export function descendantsOf(nodes: LibraryNode[], id: Id): LibraryNode[] {
   const out: LibraryNode[] = [];
   const walk = (parentId: Id) => {
