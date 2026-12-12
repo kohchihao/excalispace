@@ -1,22 +1,31 @@
-# Builds the release (not Dev) app for macOS and publishes it as a GitHub
-# pre-release. Runs when a version tag is pushed:
+# Builds the release (not Dev) app for macOS on GitHub's Mac runners.
 #
-#   git tag v0.1.0-alpha.2 && git push origin v0.1.0-alpha.2
+# - Any branch push: builds and tests both Macs, and keeps the .dmg files as
+#   workflow artifacts for a week (Actions › the run › Artifacts). No release.
+# - Actions › Release › Run workflow, with a tag such as v0.1.0-alpha.2:
+#   tags the chosen branch's latest commit and publishes a GitHub release.
+# - Pushing a v* tag does the same for the tagged commit.
 #
-# Tags with a "-" in them (v0.1.0-alpha.1, v0.2.0-beta.1) are marked as
-# pre-releases. The builds are not signed or notarised; see "Install an alpha
-# build" in README.md for how to open them.
+# Tags with a "-" (v0.1.0-alpha.1, v0.2.0-beta.1) become pre-releases. Builds
+# are ad-hoc signed, not notarised; README.md › "Install an alpha build" says
+# how to open them.
 name: Release
 
 on:
   push:
+    branches: ["**"]
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version tag to publish, e.g. v0.1.0-alpha.1"
+        required: true
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.ref }}-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -28,23 +37,38 @@ jobs:
       - uses: actions/checkout@v4
       - id: create
         uses: actions/github-script@v7
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         with:
+          result-encoding: string
           script: |
+            const tag = context.eventName === "workflow_dispatch"
+              ? process.env.INPUT_TAG.trim()
+              : context.ref.startsWith("refs/tags/") ? context.ref.slice("refs/tags/".length) : "";
+            if (!tag) return ""; // a branch push: build only
+            if (!/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag)) {
+              core.setFailed(`"${tag}" isn't a version tag like v0.1.0-alpha.1`);
+              return "";
+            }
+            const { owner, repo } = context.repo;
+            // Reuse a release made earlier for this tag (a re-run, or one made in the web UI).
+            const existing = (await github.paginate(github.rest.repos.listReleases, { owner, repo }))
+              .find((r) => r.tag_name === tag);
+            if (existing) return String(existing.id);
             const fs = require("fs");
-            const tag = context.ref.replace("refs/tags/", "");
-            const notes = fs.existsSync(".github/release-notes.md")
-              ? fs.readFileSync(".github/release-notes.md", "utf8")
-              : "";
+            const notes = fs.existsSync(".github/release-notes.md") ? fs.readFileSync(".github/release-notes.md", "utf8") : "";
             const { data } = await github.rest.repos.createRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
+              owner,
+              repo,
               tag_name: tag,
+              // A draft makes no tag yet; publishing it tags this commit.
+              target_commitish: context.sha,
               name: `Excalispace ${tag.replace(/^v/, "")}`,
               body: notes,
               draft: true,
               prerelease: tag.includes("-"),
             });
-            return data.id;
+            return String(data.id);
 
   build-macos:
     needs: create-release
@@ -53,7 +77,9 @@ jobs:
       matrix:
         include:
           - target: aarch64-apple-darwin # Apple silicon (M1 and later)
+            arch: aarch64
           - target: x86_64-apple-darwin # Intel Macs
+            arch: x64
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -74,33 +100,45 @@ jobs:
 
       - run: npm ci
 
+      # The runner is Apple silicon, so the Intel build is built but not tested.
       - name: Test
+        if: matrix.target == 'aarch64-apple-darwin'
         run: |
           npm test
-          cd src-tauri && cargo test --target ${{ matrix.target }}
-        # The Intel tests can't run on an Apple silicon runner; build only.
-        if: matrix.target == 'aarch64-apple-darwin'
+          npm run build # the Rust side embeds dist/, so build it first
+          cd src-tauri && cargo test
 
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Ad-hoc signature: no Apple account needed. macOS still asks once
-          # before opening it, but won't call the app "damaged".
+          # before opening it, but doesn't call the app "damaged".
           APPLE_SIGNING_IDENTITY: "-"
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           args: --target ${{ matrix.target }} --bundles app,dmg
 
+      - name: Keep the .dmg (branch builds)
+        if: needs.create-release.outputs.release_id == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: Excalispace-${{ matrix.arch }}-dmg
+          path: src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          retention-days: 7
+          if-no-files-found: error
+
   publish-release:
     needs: [create-release, build-macos]
+    if: needs.create-release.outputs.release_id != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v7
+        env:
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
         with:
           script: |
             await github.rest.repos.updateRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              release_id: ${{ needs.create-release.outputs.release_id }},
+              ...context.repo,
+              release_id: Number(process.env.RELEASE_ID),
               draft: false,
             });
