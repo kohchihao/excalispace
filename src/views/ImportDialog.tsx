@@ -55,18 +55,27 @@ export function ImportDialog() {
   };
 
   return (
-    <div className="overlay sheet-overlay sheet-top" onMouseDown={close}>
+    <div className="overlay centered sheet-overlay" onMouseDown={close}>
       <div className="dialog sheet" role="dialog" aria-modal="true" aria-label="Import" onMouseDown={(e) => e.stopPropagation()}>
         <div className="dialog-head">
           <h2>Import drawings</h2>
-          {!busy && (
+          {!busy && step.kind !== "source" && (
             <button className="icon-btn" aria-label="Close" onClick={close}>
               ✕
             </button>
           )}
         </div>
         {error && <p className="dialog-error">{error}</p>}
-        {step.kind === "source" && <SourceStep onLoad={load} />}
+        {step.kind === "source" && (
+          <>
+            <SourceStep onLoad={load} />
+            <div className="dialog-actions">
+              <button className="btn" onClick={close}>
+                Cancel
+              </button>
+            </div>
+          </>
+        )}
         {step.kind === "loading" && <p className="dialog-note">{step.label}</p>}
         {step.kind === "preview" && (
           <PreviewStep

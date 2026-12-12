@@ -35,10 +35,10 @@ export function DeleteConfirm() {
         { label: "Cancel", isCancel: true, onSelect: close },
       ]
     : [
-        { label: "Delete", destructive: true, onSelect: remove },
+        { label: isSpace ? "Delete Space" : "Delete", destructive: true, onSelect: remove },
         // Nothing softer to offer, so Return keeps things as they are.
         { label: "Cancel", isCancel: true, isDefault: true, onSelect: close },
       ];
 
-  return <ConfirmDialog title={copy.title} body={copy.body} buttons={buttons} />;
+  return <ConfirmDialog title={copy.title} body={copy.body} note={copy.note} buttons={buttons} />;
 }

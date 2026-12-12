@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon, type IconName } from "../components/icons";
 import { revealDataFolder } from "../lib/exporter";
 import { usePrefs } from "../lib/prefs";
@@ -19,7 +20,8 @@ export function Settings() {
   useEffect(() => {
     if (!pane) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      // An alert on top (Remove Key) takes Esc for itself.
+      if (e.key === "Escape" && !document.querySelector(".alert")) {
         e.stopPropagation();
         setSettings(null);
       }
@@ -116,23 +118,23 @@ function General() {
                   : "None saved. Add one in File › Import… to bring in your Excalidraw+ scenes."}
             </div>
           </div>
-          {hasKey && !confirmRemove && (
+          {hasKey && (
             <button className="btn danger" onClick={() => setConfirmRemove(true)}>
               Remove Key…
             </button>
           )}
-          {hasKey && confirmRemove && (
-            <span className="inline-confirm">
-              <button className="btn" onClick={() => setConfirmRemove(false)}>
-                Cancel
-              </button>
-              <button className="btn danger" onClick={() => void removeKey()}>
-                Remove
-              </button>
-            </span>
-          )}
         </div>
       </section>
+      {confirmRemove && (
+        <ConfirmDialog
+          title="Remove your Excalidraw+ key?"
+          body="You'll paste it again the next time you import from Excalidraw+. Canvases you already imported stay."
+          buttons={[
+            { label: "Remove Key", destructive: true, onSelect: () => void removeKey() },
+            { label: "Cancel", isCancel: true, isDefault: true, onSelect: () => setConfirmRemove(false) },
+          ]}
+        />
+      )}
     </div>
   );
 }

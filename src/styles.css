@@ -23,6 +23,11 @@
   /* Search field and pinned tiles on the tinted sidebar */
   --field: rgba(255, 255, 255, 0.62);
   --selected-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  /* Dialogs: the scrim behind them, the card, and its soft grey buttons */
+  --scrim: rgba(20, 16, 14, 0.28);
+  --dialog-bg: #f6f5f4;
+  --dialog-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 24px 60px rgba(0, 0, 0, 0.3);
+  --soft-btn: rgba(0, 0, 0, 0.05);
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
   font-size: 13px;
   color: var(--text);
@@ -42,6 +47,11 @@
   --selected: rgba(255, 255, 255, 0.13);
   --field: rgba(255, 255, 255, 0.08);
   --selected-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.3);
+  --scrim: rgba(0, 0, 0, 0.5);
+  --dialog-bg: #2c2c2f;
+  --dialog-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 24px 60px rgba(0, 0, 0, 0.5);
+  --soft-btn: rgba(255, 255, 255, 0.08);
+  --danger: #ff6b5e;
 }
 
 * {
@@ -1024,64 +1034,76 @@ textarea {
 }
 
 /* ---------- Alerts (ConfirmDialog.tsx) ----------
-   A Mac alert: narrow, centred text, the app icon on top, floating over the
-   window with a shadow and no dark scrim. */
+   An Arc-style card over a dark scrim: left-aligned title and note, one row
+   of full-height buttons. */
 .overlay.centered {
   align-items: center;
   padding-top: 0;
 }
-.alert-overlay {
-  background: transparent;
+.alert-overlay,
+.sheet-overlay {
+  background: var(--scrim);
+  animation: overlay-in 140ms ease-out;
 }
 .alert {
-  width: 260px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 20px 16px 16px;
-  border-radius: 12px;
-  text-align: center;
-  background: color-mix(in srgb, var(--card) 92%, var(--bg));
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 12px 40px rgba(0, 0, 0, 0.24), 0 2px 8px rgba(0, 0, 0, 0.1);
+  width: min(400px, 92vw);
+  box-sizing: border-box;
+  padding: 22px 22px 18px;
+  border-radius: 16px;
+  background: var(--dialog-bg);
+  box-shadow: var(--dialog-shadow);
   animation: dialog-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-:root[data-theme="dark"] .alert {
-  background: #2a2a30;
-  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 12px 40px rgba(0, 0, 0, 0.55);
 }
 .alert:focus,
 .alert:focus-visible {
   outline: none;
 }
-.alert-icon {
-  width: 56px;
-  height: 56px;
-  margin-bottom: 10px;
-  pointer-events: none;
-}
 .alert h2 {
-  font-size: 13px;
-  font-weight: 700;
-  margin: 0 0 6px;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  margin: 0;
   overflow-wrap: anywhere;
 }
 .alert p {
-  font-size: 11px;
-  line-height: 1.4;
-  margin: 0;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--muted);
+  margin: 8px 0 0;
 }
 .alert-buttons {
   display: flex;
+  align-items: center;
   gap: 8px;
-  width: 100%;
-  margin-top: 16px;
+  margin-top: 22px;
 }
-.alert-buttons .btn {
+.alert-gap {
   flex: 1;
-  min-width: 0;
 }
-.alert-buttons.stacked {
-  flex-direction: column;
+/* Buttons in dialogs: taller and rounder than the sidebar's push buttons. */
+.alert .btn,
+.dialog .btn,
+.settings-body .dialog-actions .btn,
+.welcome .btn {
+  height: 32px;
+  min-width: 0;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-weight: 500;
+  background: var(--soft-btn);
+  box-shadow: none;
+}
+.alert .btn.primary,
+.dialog .btn.primary,
+.settings-body .dialog-actions .btn.primary,
+.welcome .btn.primary {
+  background: var(--space-color);
+  color: var(--space-ink);
+}
+.alert .btn.danger,
+.dialog .btn.danger {
+  background: transparent;
+  color: var(--danger);
 }
 .btn.big {
   height: 28px;
@@ -1384,27 +1406,19 @@ html.vibrant .app.focus {
 }
 
 /* ---------- Sheets: Settings, Welcome, Import ----------
-   A window-modal panel with a light veil, not a dark scrim. */
-.sheet-overlay {
-  background: rgba(0, 0, 0, 0.08);
-  animation: overlay-in 140ms ease-out;
-}
-:root[data-theme="dark"] .sheet-overlay {
-  background: rgba(0, 0, 0, 0.25);
-}
+   Window-modal panels over the same scrim as the alerts. */
 .settings {
   width: min(680px, 94vw);
   height: min(460px, 86vh);
   display: flex;
-  border-radius: 12px;
+  border-radius: 16px;
   overflow: hidden;
   background: var(--card);
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 20px 60px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--dialog-shadow);
   animation: dialog-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 :root[data-theme="dark"] .settings {
   background: #232328;
-  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 20px 60px rgba(0, 0, 0, 0.55);
 }
 .settings-nav {
   width: 190px;
@@ -1473,10 +1487,6 @@ html.vibrant .app.focus {
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.inline-confirm {
-  display: flex;
-  gap: 6px;
 }
 .theme-cards {
   display: flex;
@@ -1563,10 +1573,10 @@ html.vibrant .app.focus {
 .welcome {
   width: min(460px, 92vw);
   padding: 32px 36px 24px;
-  border-radius: 14px;
+  border-radius: 16px;
   text-align: center;
   background: var(--card);
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 20px 60px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--dialog-shadow);
   animation: dialog-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 :root[data-theme="dark"] .welcome {
@@ -1615,7 +1625,6 @@ html.vibrant .app.focus {
 }
 .welcome .btn.primary {
   min-width: 200px;
-  height: 28px;
 }
 .link-btn {
   color: var(--space-color);
@@ -1625,20 +1634,36 @@ html.vibrant .app.focus {
   text-decoration: underline;
 }
 
-/* Import: a sheet that drops from just under the title. */
-.overlay.sheet-top {
-  padding-top: calc(var(--header-h) + 14px);
-}
+/* Import: a centred card, like the alerts. */
 .dialog.sheet {
+  width: min(460px, 92vw);
   margin-top: 0;
-  border-radius: 12px;
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 20px 60px rgba(0, 0, 0, 0.28);
-  animation: sheet-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  padding: 22px 22px 18px;
+  border-radius: 16px;
+  background: var(--dialog-bg);
+  box-shadow: var(--dialog-shadow);
+  animation: dialog-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-:root[data-theme="dark"] .dialog.sheet,
 :root[data-theme="dark"] .jump {
   background: #232328;
   box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 20px 60px rgba(0, 0, 0, 0.55);
+}
+.dialog.sheet .dialog-head {
+  margin-bottom: 12px;
+}
+.dialog.sheet section {
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--soft-btn);
+}
+.dialog.sheet section + section {
+  border-top: none;
+  margin-top: 10px;
+  padding-top: 14px;
+}
+.dialog.sheet .dialog-note {
+  font-size: 12px;
+  margin-bottom: 10px;
 }
 @keyframes sheet-in {
   from {

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import appIcon from "../../src-tauri/icons/128x128@2x.png";
+import { createPortal } from "react-dom";
 
 export type AlertButton = {
   label: string;
@@ -15,18 +15,34 @@ export type AlertButton = {
 export type ConfirmDialogProps = {
   title: string;
   body: string;
-  /** In the order a Mac alert stacks them: the default first, Cancel last. */
+  /** An optional second paragraph. */
+  note?: string;
+  /** Any order: the dialog lays them out (see layoutButtons). */
   buttons: AlertButton[];
 };
 
 /**
- * A Mac alert: the app icon, a bold title, a short note and the buttons,
- * floating over the window with no dark scrim. Return picks the default
+ * Where each button goes. With three or more, a destructive button that isn't
+ * the default sits alone on the left, away from the others. The rest go on the
+ * right, with Cancel next to the last and the default button last.
+ */
+export function layoutButtons(buttons: AlertButton[]): { left: AlertButton[]; right: AlertButton[] } {
+  const apart = (b: AlertButton) => buttons.length > 2 && !!b.destructive && !b.isDefault;
+  const rank = (b: AlertButton) => (b.isDefault ? 2 : b.isCancel ? 1 : 0);
+  return {
+    left: buttons.filter(apart),
+    right: buttons.filter((b) => !apart(b)).sort((a, b) => rank(a) - rank(b)),
+  };
+}
+
+/**
+ * An Arc-style card over a dark scrim: a title, a short note and one row of
+ * buttons. Return picks the default
  * button and Esc the Cancel one, wherever focus is; Tab moves between the
  * buttons and Space presses the one with the ring. Focus goes back where it
  * was when the alert closes.
  */
-export function ConfirmDialog({ title, body, buttons }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, body, note, buttons }: ConfirmDialogProps) {
   const box = useRef<HTMLDivElement>(null);
   const titleId = useRef(`alert-${Math.random().toString(36).slice(2)}`).current;
   const latest = useRef(buttons);
@@ -68,11 +84,19 @@ export function ConfirmDialog({ title, body, buttons }: ConfirmDialogProps) {
     all[next].focus();
   };
 
-  const stacked = buttons.length > 2;
-  // Side by side, a Mac puts Cancel on the left and the default on the right.
-  const ordered = stacked ? buttons : [...buttons].reverse();
+  const { left, right } = layoutButtons(buttons);
+  const button = (b: AlertButton) => (
+    <button
+      key={b.label}
+      className={`btn ${b.isDefault ? "primary" : ""} ${b.destructive ? "danger" : ""}`}
+      onClick={b.onSelect}
+    >
+      {b.label}
+    </button>
+  );
 
-  return (
+  // On <body>, so a panel underneath (Settings) can't clip or shift it.
+  return createPortal(
     <div className="overlay centered alert-overlay" onMouseDown={() => buttons.find((b) => b.isCancel)?.onSelect()}>
       <div
         ref={box}
@@ -84,21 +108,16 @@ export function ConfirmDialog({ title, body, buttons }: ConfirmDialogProps) {
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={onKeyDown}
       >
-        <img className="alert-icon" src={appIcon} alt="" width={56} height={56} draggable={false} />
         <h2 id={titleId}>{title}</h2>
         <p>{body}</p>
-        <div className={`alert-buttons ${stacked ? "stacked" : ""}`}>
-          {ordered.map((b) => (
-            <button
-              key={b.label}
-              className={`btn ${b.isDefault ? "primary" : ""} ${b.destructive ? "danger" : ""}`}
-              onClick={b.onSelect}
-            >
-              {b.label}
-            </button>
-          ))}
+        {note && <p>{note}</p>}
+        <div className="alert-buttons">
+          {left.map(button)}
+          <span className="alert-gap" />
+          {right.map(button)}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
