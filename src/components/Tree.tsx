@@ -1,30 +1,22 @@
-import { useState } from "react";
 import { beginRowDrag, consumeDragClick, useDrag } from "../lib/drag";
 import { useApp } from "../lib/store";
 import { childrenOf } from "../lib/tree";
 import type { Id, LibraryNode } from "../lib/types";
 import { CanvasIcon, ChevronIcon, DotsIcon, FolderIcon } from "./icons";
+import { showContextMenu } from "../lib/contextMenu";
+import { nodeMenu } from "../lib/nodeMenus";
 import { InlineInput } from "./InlineInput";
-import { Menu, type MenuItem } from "./Menu";
-
-interface MenuState {
-  node: LibraryNode;
-  x: number;
-  y: number;
-}
 
 /** Folder and canvas tree for the active space. */
 export function Tree({ spaceId, activeCanvasId }: { spaceId: Id; activeCanvasId: Id | undefined }) {
   const nodes = useApp((s) => s.library!.nodes);
-  const [menu, setMenu] = useState<MenuState | null>(null);
   const roots = childrenOf(nodes, spaceId, null);
 
   return (
     <div className="tree" role="tree">
       {roots.map((n) => (
-        <TreeRow key={n.id} node={n} depth={0} activeCanvasId={activeCanvasId} onMenu={setMenu} />
+        <TreeRow key={n.id} node={n} depth={0} activeCanvasId={activeCanvasId} />
       ))}
-      {menu && <RowMenu state={menu} onClose={() => setMenu(null)} />}
     </div>
   );
 }
@@ -33,10 +25,9 @@ interface RowProps {
   node: LibraryNode;
   depth: number;
   activeCanvasId: Id | undefined;
-  onMenu(state: MenuState): void;
 }
 
-function TreeRow({ node, depth, activeCanvasId, onMenu }: RowProps) {
+function TreeRow({ node, depth, activeCanvasId }: RowProps) {
   const nodes = useApp((s) => s.library!.nodes);
   const editingId = useApp((s) => s.editingId);
   const focused = useApp((s) => s.focusFolder?.clicked === true && s.focusFolder.folderId === node.id);
@@ -53,7 +44,7 @@ function TreeRow({ node, depth, activeCanvasId, onMenu }: RowProps) {
   const openMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    onMenu({ node, x: e.clientX, y: e.clientY });
+    void showContextMenu(e, nodeMenu(node));
   };
 
   return (
@@ -91,27 +82,8 @@ function TreeRow({ node, depth, activeCanvasId, onMenu }: RowProps) {
       </div>
       {open &&
         children.map((c) => (
-          <TreeRow key={c.id} node={c} depth={depth + 1} activeCanvasId={activeCanvasId} onMenu={onMenu} />
+          <TreeRow key={c.id} node={c} depth={depth + 1} activeCanvasId={activeCanvasId} />
         ))}
     </>
   );
-}
-
-function RowMenu({ state, onClose }: { state: MenuState; onClose(): void }) {
-  const { createCanvas, createFolder, setEditing, togglePinned, setConfirmDelete, archiveNode, openJump } =
-    useApp.getState();
-  const { node } = state;
-  const items: MenuItem[] = [
-    ...(node.kind === "folder"
-      ? [
-          { label: "New canvas inside", onSelect: () => createCanvas(node.id) },
-          { label: "New folder inside", onSelect: () => createFolder(node.id) },
-        ]
-      : [{ label: node.pinned ? "Unpin" : "Pin", onSelect: () => togglePinned(node.id) }]),
-    { label: "Rename", onSelect: () => setEditing(node.id) },
-    { label: "Move to…", onSelect: () => openJump({ mode: "move", nodeId: node.id }) },
-    { label: "Archive", onSelect: () => archiveNode(node.id) },
-    { label: "Delete…", onSelect: () => setConfirmDelete(node.id), danger: true },
-  ];
-  return <Menu x={state.x} y={state.y} items={items} onClose={onClose} />;
 }

@@ -4,6 +4,8 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CanvasView, flushScenes } from "./components/CanvasView";
 import { DeleteConfirm } from "./components/DeleteConfirm";
+import { ContextMenuHost } from "./components/Menu";
+import { SpaceEditor } from "./components/SpaceEditor";
 import { Header } from "./components/Header";
 import { Icon, SidebarIcon } from "./components/icons";
 import { Sidebar } from "./components/Sidebar";
@@ -19,6 +21,9 @@ import { ArchiveView } from "./views/ArchiveView";
 import { GridView } from "./views/GridView";
 import { ImportDialog } from "./views/ImportDialog";
 import { JumpBar } from "./views/JumpBar";
+import { Settings } from "./views/Settings";
+import { Welcome } from "./views/Welcome";
+import { usePrefs } from "./lib/prefs";
 
 const flushAll = async () => {
   await Promise.all([flushScenes(), flushLibrary()]);
@@ -32,6 +37,8 @@ export function App() {
   const view = useApp((s) => s.view);
   // View › Theme: Light, Dark, or follow the Mac (the default).
   const theme = useTheme();
+  const tint = usePrefs((s) => s.tint);
+  const darkCanvas = usePrefs((s) => s.darkCanvas);
 
   useEffect(() => {
     void useApp.getState().init();
@@ -81,6 +88,9 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+  useEffect(() => {
+    document.documentElement.classList.toggle("no-tint", !tint);
+  }, [tint]);
 
   if (loadError) return <div className="fatal">Couldn't open your library: {loadError}</div>;
   if (!library) return null;
@@ -135,7 +145,7 @@ export function App() {
         ) : (
           <div className="editor">
             {canvas ? (
-              <CanvasView key={canvas.id} canvasId={canvas.id} theme={theme} zen={focusMode} />
+              <CanvasView key={canvas.id} canvasId={canvas.id} theme={darkCanvas ? theme : "light"} zen={focusMode} />
             ) : (
               <EmptySpace />
             )}
@@ -145,6 +155,10 @@ export function App() {
       <JumpBar />
       <ImportDialog />
       <DeleteConfirm />
+      <SpaceEditor />
+      <Settings />
+      <Welcome />
+      <ContextMenuHost />
       <DragGhost />
       <NoticeBar />
     </div>

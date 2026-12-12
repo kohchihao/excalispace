@@ -5,6 +5,8 @@ import { relativeTime } from "../lib/time";
 import type { Library, LibraryNode } from "../lib/types";
 import { CanvasIcon } from "../components/icons";
 import { EmptyState } from "../components/EmptyState";
+import { showContextMenu } from "../lib/contextMenu";
+import { canvasMenu } from "../lib/nodeMenus";
 
 type Sort = "recent" | "name";
 type Scope = "space" | "all";
@@ -69,10 +71,18 @@ function Card({ node, library, showSpace }: { node: LibraryNode; library: Librar
   const path = [
     ...(showSpace && space ? [space.name] : []),
     ...ancestorsOf(library.nodes, node.id).map((a) => a.name),
-  ].join(" / ");
+  ].join(" › ");
 
   return (
-    <button className="card" onClick={() => useApp.getState().openCanvas(node.id)} title={node.name}>
+    <button
+      className="card"
+      onClick={() => useApp.getState().openCanvas(node.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        void showContextMenu(e, canvasMenu(node));
+      }}
+      title={node.name}
+    >
       <div className="card-thumb">
         {thumb ? <img src={thumb} alt="" draggable={false} /> : <CanvasIcon />}
       </div>

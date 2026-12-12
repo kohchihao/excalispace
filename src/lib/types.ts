@@ -3,8 +3,10 @@ export type Id = string;
 export interface Space {
   id: Id;
   name: string;
-  /** One or two characters shown on the space chip. */
+  /** One or two characters shown on the space chip when it has no glyph. */
   icon: string;
+  /** A symbol for the chip (New Space › Icon); see SPACE_GLYPHS. */
+  glyph?: string;
   /** CSS colour for the chip and accents. */
   color: string;
   /** Fractional index key; sort ascending. */

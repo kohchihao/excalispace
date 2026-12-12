@@ -2,7 +2,10 @@ import { useApp } from "../lib/store";
 import { ancestorsOf } from "../lib/tree";
 import type { MainView } from "../lib/store";
 import type { LibraryNode } from "../lib/types";
-import { SidebarIcon } from "./icons";
+import { exportCanvasPng } from "../lib/canvasActions";
+import { showContextMenu } from "../lib/contextMenu";
+import { canvasMenu } from "../lib/nodeMenus";
+import { Icon, SidebarIcon } from "./icons";
 
 const isMac = navigator.userAgent.includes("Mac");
 
@@ -32,7 +35,9 @@ export function Header({ canvas, view }: { canvas: LibraryNode | undefined; view
         {crumbs.map((c, i) => (
           <span key={i} className="crumb" data-tauri-drag-region>
             {c}
-            <span className="sep">›</span>
+            <span className="sep">
+              <Icon name="chevR" size={11} strokeWidth={1.6} />
+            </span>
           </span>
         ))}
         <span className="crumb current" data-tauri-drag-region>
@@ -43,6 +48,24 @@ export function Header({ canvas, view }: { canvas: LibraryNode | undefined; view
         <span className="save-state error" data-tauri-drag-region>
           Couldn't save
         </span>
+      )}
+      {view === "canvas" && canvas && (
+        <div className="header-tools">
+          <button className="icon-btn" aria-label="Export as PNG" title="Export as PNG…" onClick={() => void exportCanvasPng(canvas.id)}>
+            <Icon name="share" size={17} />
+          </button>
+          <button
+            className="icon-btn"
+            aria-label="More"
+            title="More"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              void showContextMenu({ clientX: r.left, clientY: r.bottom + 4 }, canvasMenu(canvas));
+            }}
+          >
+            <Icon name="ellipsis" size={17} />
+          </button>
+        </div>
       )}
     </header>
   );

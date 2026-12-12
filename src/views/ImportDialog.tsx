@@ -55,8 +55,8 @@ export function ImportDialog() {
   };
 
   return (
-    <div className="overlay" onMouseDown={close}>
-      <div className="dialog" role="dialog" aria-label="Import" onMouseDown={(e) => e.stopPropagation()}>
+    <div className="overlay sheet-overlay sheet-top" onMouseDown={close}>
+      <div className="dialog sheet" role="dialog" aria-modal="true" aria-label="Import" onMouseDown={(e) => e.stopPropagation()}>
         <div className="dialog-head">
           <h2>Import drawings</h2>
           {!busy && (

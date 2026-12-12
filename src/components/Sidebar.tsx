@@ -1,22 +1,26 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { showContextMenu } from "../lib/contextMenu";
 import { useDrag } from "../lib/drag";
+import { canvasMenu, spaceMenu } from "../lib/nodeMenus";
 import { scrollToReveal } from "../lib/spaces";
 import { useApp } from "../lib/store";
 import { createSwipeTracker } from "../lib/swipe";
 import { useDrawingSearch } from "../lib/search";
 import { ancestorsOf, isHidden, sortByOrder } from "../lib/tree";
 import type { Library, Space } from "../lib/types";
-import { ColorPicker } from "./ColorPicker";
-import { ArchiveIcon, CanvasIcon, GridIcon, ImportIcon, PlusIcon, SearchIcon, SidebarIcon } from "./icons";
 import { EmptyState } from "./EmptyState";
 import { Highlight } from "./Highlight";
+import { ArchiveIcon, CanvasIcon, GridIcon, Icon, PlusIcon, SearchIcon, SidebarIcon } from "./icons";
 import { InlineInput } from "./InlineInput";
-import { Menu } from "./Menu";
+import { SpaceGlyph } from "./SpaceGlyph";
 import { Tree } from "./Tree";
 
 const isMac = navigator.userAgent.includes("Mac");
-const mod = isMac ? "⌘" : "Ctrl+";
 
+/**
+ * The sidebar, Arc style: search, pinned canvases as tiles, the space's tree,
+ * then All canvases and Archive, and the row of spaces at the bottom.
+ */
 export function Sidebar() {
   const library = useApp((s) => s.library!);
   const search = useApp((s) => s.search);
@@ -25,13 +29,15 @@ export function Sidebar() {
   const { setSearch, createCanvas, createFolder, renameSpace, setEditing, toggleSidebar, setView } = useApp.getState();
 
   const space = library.spaces.find((s) => s.id === library.activeSpaceId)!;
-  const activeCanvasId = library.lastCanvasBySpace[space.id];
+  const activeCanvasId = view === "canvas" ? library.lastCanvasBySpace[space.id] : undefined;
+  const liveCanvases = library.nodes.filter((n) => n.spaceId === space.id && n.kind === "canvas" && !isHidden(library.nodes, n.id)).length;
   const archivedCount = library.nodes.filter(
     (n) => n.spaceId === space.id && n.archivedAt && !(n.parentId && library.nodes.find((p) => p.id === n.parentId)?.archivedAt),
   ).length;
   const pinned = sortByOrder(
     library.nodes.filter((n) => n.spaceId === space.id && n.kind === "canvas" && n.pinned && !n.archivedAt),
   );
+  const hasTree = library.nodes.some((n) => n.spaceId === space.id && !n.archivedAt);
 
   // Two-finger swipe left or right anywhere on the sidebar changes space, as in Arc.
   const swipe = useMemo(() => createSwipeTracker(), []);
@@ -57,28 +63,13 @@ export function Sidebar() {
       <label className="search">
         <SearchIcon />
         <input
-          placeholder="Search canvases"
+          placeholder="Search"
           value={search}
           spellCheck={false}
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => e.key === "Escape" && setSearch("")}
         />
       </label>
-
-      <nav className="views">
-        <button className={`row ${view === "grid" ? "active" : ""}`} onClick={() => setView(view === "grid" ? "canvas" : "grid")}>
-          <span className="row-icon">
-            <GridIcon />
-          </span>
-          <span className="row-name">All canvases</span>
-        </button>
-        <button className="row" onClick={() => useApp.getState().setImportOpen(true)}>
-          <span className="row-icon">
-            <ImportIcon />
-          </span>
-          <span className="row-name">Import…</span>
-        </button>
-      </nav>
 
       {pinned.length > 0 && !search && (
         <div className="pinned">
@@ -88,6 +79,10 @@ export function Sidebar() {
               className={`pin ${n.id === activeCanvasId ? "active" : ""}`}
               title={n.name}
               onClick={() => useApp.getState().openCanvas(n.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                void showContextMenu(e, canvasMenu(n));
+              }}
             >
               <CanvasIcon />
               <span>{n.name}</span>
@@ -96,64 +91,99 @@ export function Sidebar() {
         </div>
       )}
 
-      <div className="space-header">
-        {editingId === space.id ? (
-          <InlineInput initial={space.name} onCommit={(v) => renameSpace(space.id, v)} onCancel={() => setEditing(null)} />
-        ) : (
-          <span className="space-name" onDoubleClick={() => setEditing(space.id)} title="Double-click to rename">
-            {space.name}
-          </span>
-        )}
-        <button className="icon-btn" aria-label="New folder" title={`New folder ⇧${mod}N`} onClick={() => createFolder()}>
-          <FolderPlus />
-        </button>
-      </div>
+      {!search && (
+        <div className="space-header">
+          <SpaceGlyph space={space} size={18} filled />
+          {editingId === space.id ? (
+            <InlineInput initial={space.name} onCommit={(v) => renameSpace(space.id, v)} onCancel={() => setEditing(null)} />
+          ) : (
+            <span className="space-name" onDoubleClick={() => setEditing(space.id)} title="Double-click to rename">
+              {space.name}
+            </span>
+          )}
+          <button className="icon-btn" aria-label="New folder" title="New folder" onClick={() => createFolder()}>
+            <Icon name="newfolder" />
+          </button>
+          <button
+            className="icon-btn"
+            aria-label="Space options"
+            title="Space options"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              void showContextMenu({ clientX: r.left, clientY: r.bottom + 4 }, spaceMenu(space));
+            }}
+          >
+            <Icon name="ellipsis" />
+          </button>
+        </div>
+      )}
 
       {/* Clicking the empty space under the tree sends new canvases to the space root. */}
       <div className="scroll" onClick={(e) => e.target === e.currentTarget && useApp.getState().setFocusFolder(null)}>
         {search ? (
           <SearchResults library={library} query={search} activeCanvasId={activeCanvasId} />
+        ) : hasTree ? (
+          <>
+            <Tree spaceId={space.id} activeCanvasId={activeCanvasId} />
+            <button className="row new-row" onClick={() => createCanvas()}>
+              <span className="chevron" />
+              <span className="row-icon">
+                <PlusIcon />
+              </span>
+              <span className="row-name">New canvas</span>
+            </button>
+          </>
         ) : (
-          <Tree spaceId={space.id} activeCanvasId={activeCanvasId} />
+          <EmptyState
+            small
+            glyph="canvas"
+            text="This space has no canvases yet."
+            action={{ label: "New Canvas", onSelect: () => createCanvas(null) }}
+          />
         )}
-        <button className="row new-row" onClick={() => createCanvas()}>
-          <span className="chevron" />
-          <span className="row-icon">
-            <PlusIcon />
-          </span>
-          <span className="row-name">New canvas</span>
-        </button>
       </div>
 
-      {archivedCount > 0 && (
-        <button className={`row archive-row ${view === "archive" ? "active" : ""}`} onClick={() => setView(view === "archive" ? "canvas" : "archive")}>
+      <nav className="views">
+        <button className={`row ${view === "grid" ? "active" : ""}`} onClick={() => setView(view === "grid" ? "canvas" : "grid")}>
+          <span className="chevron" />
           <span className="row-icon">
-            <ArchiveIcon />
+            <GridIcon />
           </span>
-          <span className="row-name">Archive</span>
-          <span className="row-count">{archivedCount}</span>
+          <span className="row-name">All canvases</span>
+          {liveCanvases > 0 && <span className="row-count">{liveCanvases}</span>}
         </button>
-      )}
+        {(archivedCount > 0 || view === "archive") && (
+          <button className={`row ${view === "archive" ? "active" : ""}`} onClick={() => setView(view === "archive" ? "canvas" : "archive")}>
+            <span className="chevron" />
+            <span className="row-icon">
+              <ArchiveIcon />
+            </span>
+            <span className="row-name">Archive</span>
+            {archivedCount > 0 && <span className="row-count">{archivedCount}</span>}
+          </button>
+        )}
+      </nav>
 
       <SpaceBar library={library} />
     </aside>
   );
 }
 
-const FolderPlus = () => (
-  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round">
-    <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" />
-    <path d="M8 7v4M6 9h4" />
-  </svg>
-);
-
 function SearchResults({ library, query, activeCanvasId }: { library: Library; query: string; activeCanvasId?: string }) {
+  const { scope, inDrawings: lookInDrawings } = useApp((s) => s.searchOptions);
+  const setSearchOptions = useApp((s) => s.setSearchOptions);
   const q = query.trim().toLowerCase();
+  const inScope = (spaceId: string) => scope === "all" || spaceId === library.activeSpaceId;
   const byName = library.nodes.filter(
-    (n) => n.spaceId === library.activeSpaceId && n.kind === "canvas" && !isHidden(library.nodes, n.id) && n.name.toLowerCase().includes(q),
+    (n) => inScope(n.spaceId) && n.kind === "canvas" && !isHidden(library.nodes, n.id) && n.name.toLowerCase().includes(q),
   );
   const named = new Set(byName.map((n) => n.id));
-  const inDrawings = useDrawingSearch(query).filter((h) => !named.has(h.id));
+  const drawingHits = useDrawingSearch(lookInDrawings ? query : "");
+  const inDrawings = drawingHits.filter((h) => {
+    const node = library.nodes.find((n) => n.id === h.id);
+    return !named.has(h.id) && node && inScope(node.spaceId);
+  });
+  const spaceName = (id: string) => library.spaces.find((sp) => sp.id === id)?.name;
 
   const open = (id: string) => {
     const { openCanvas, revealNode } = useApp.getState();
@@ -161,14 +191,57 @@ function SearchResults({ library, query, activeCanvasId }: { library: Library; q
     revealNode(id);
   };
 
+  const options = (
+    <div className="search-options">
+      <div className="segmented small">
+        <button className={scope === "space" ? "on" : ""} onClick={() => setSearchOptions({ scope: "space" })}>
+          This space
+        </button>
+        <button className={scope === "all" ? "on" : ""} onClick={() => setSearchOptions({ scope: "all" })}>
+          All spaces
+        </button>
+      </div>
+      <button
+        className="search-toggle"
+        title="Also look for words inside drawings"
+        onClick={() => setSearchOptions({ inDrawings: !lookInDrawings })}
+      >
+        {lookInDrawings ? "Names and drawings" : "Names only"}
+      </button>
+    </div>
+  );
+
   if (byName.length === 0 && inDrawings.length === 0)
-    return <EmptyState small glyph="search" text={`No canvases in this space match “${query.trim()}”.`} />;
+    return (
+      <>
+        {options}
+        <EmptyState
+          small
+          glyph="search"
+          text={`No canvases ${scope === "space" ? "in this space " : ""}match “${query.trim()}”.`}
+          action={scope === "space" ? { label: "Search All Spaces", onSelect: () => setSearchOptions({ scope: "all" }) } : undefined}
+        />
+      </>
+    );
   return (
     <div className="tree">
+      {options}
       {byName.map((n) => {
-        const path = ancestorsOf(library.nodes, n.id).map((a) => a.name).join(" / ");
+        const path = [
+          ...(scope === "all" && n.spaceId !== library.activeSpaceId ? [spaceName(n.spaceId)] : []),
+          ...ancestorsOf(library.nodes, n.id).map((a) => a.name),
+        ].join(" › ");
         return (
-          <div key={n.id} className={`row ${n.id === activeCanvasId ? "active" : ""}`} style={{ paddingLeft: 8 }} onClick={() => open(n.id)}>
+          <div
+            key={n.id}
+            className={`row ${n.id === activeCanvasId ? "active" : ""}`}
+            style={{ paddingLeft: 8 }}
+            onClick={() => open(n.id)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              void showContextMenu(e, canvasMenu(n));
+            }}
+          >
             <span className="chevron" />
             <span className="row-icon">
               <CanvasIcon />
@@ -181,7 +254,6 @@ function SearchResults({ library, query, activeCanvasId }: { library: Library; q
       {inDrawings.length > 0 && <div className="search-section">In drawings</div>}
       {inDrawings.map((h) => {
         const node = library.nodes.find((n) => n.id === h.id)!;
-        const space = library.spaces.find((sp) => sp.id === node.spaceId);
         return (
           <div key={h.id} className="row hit-row" style={{ paddingLeft: 8 }} onClick={() => open(h.id)}>
             <span className="chevron" />
@@ -191,7 +263,7 @@ function SearchResults({ library, query, activeCanvasId }: { library: Library; q
             <span className="hit-text">
               <span className="row-name">
                 {node.name}
-                {space && space.id !== library.activeSpaceId && <span className="row-path"> {space.name}</span>}
+                {node.spaceId !== library.activeSpaceId && <span className="row-path"> {spaceName(node.spaceId)}</span>}
               </span>
               <Highlight text={h.snippet} query={q} />
             </span>
@@ -204,64 +276,35 @@ function SearchResults({ library, query, activeCanvasId }: { library: Library; q
 
 function SpaceBar({ library }: { library: Library }) {
   const dropSpace = useDrag((s) => (s.hover?.kind === "space" ? s.hover.id : null));
-  const { selectSpace, createSpace, setEditing, setConfirmDelete, setSpaceColor } = useApp.getState();
-  const [menu, setMenu] = useState<{ space: Space; x: number; y: number } | null>(null);
-  const [picker, setPicker] = useState<{ space: Space; x: number; y: number } | null>(null);
+  const { selectSpace, setEditing, setSpaceEditor } = useApp.getState();
   const spaces = sortByOrder(library.spaces);
 
   return (
     <div className="spacebar">
       <SpaceChips activeSpaceId={library.activeSpaceId} count={spaces.length}>
-        {spaces.map((s, i) => (
+        {spaces.map((s: Space, i) => (
           <button
             key={s.id}
             className={`chip ${s.id === library.activeSpaceId ? "active" : ""} ${dropSpace === s.id ? "drop-into" : ""}`}
             data-space-id={s.id}
             style={{ ["--chip" as string]: s.color }}
             title={i < 9 ? `${s.name}  ⌃${i + 1}` : s.name}
+            aria-label={s.name}
             onClick={() => selectSpace(s.id)}
             onDoubleClick={() => setEditing(s.id)}
             onContextMenu={(e) => {
               e.preventDefault();
-              setMenu({ space: s, x: e.clientX, y: e.clientY });
+              void showContextMenu(e, spaceMenu(s));
             }}
           >
-            {s.icon}
+            <SpaceGlyph space={s} size={16} bare />
           </button>
         ))}
       </SpaceChips>
-      <button className="chip add" aria-label="New space" title="New space" onClick={createSpace}>
+      <span className="spacebar-gap" />
+      <button className="chip add" aria-label="New space" title="New space" onClick={() => setSpaceEditor({ mode: "new" })}>
         <PlusIcon />
       </button>
-      {menu && (
-        <Menu
-          x={menu.x}
-          y={menu.y}
-          onClose={() => setMenu(null)}
-          items={[
-            {
-              label: "Rename",
-              onSelect: () => {
-                selectSpace(menu.space.id);
-                setEditing(menu.space.id);
-              },
-            },
-            { label: "Change colour…", onSelect: () => setPicker(menu) },
-            ...(spaces.length > 1
-              ? [{ label: "Delete space…", danger: true, onSelect: () => setConfirmDelete(menu.space.id) }]
-              : []),
-          ]}
-        />
-      )}
-      {picker && (
-        <ColorPicker
-          x={picker.x}
-          y={picker.y}
-          current={library.spaces.find((s) => s.id === picker.space.id)?.color ?? picker.space.color}
-          onPick={(color) => setSpaceColor(picker.space.id, color)}
-          onClose={() => setPicker(null)}
-        />
-      )}
     </div>
   );
 }

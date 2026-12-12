@@ -231,3 +231,32 @@ export function fuzzyScore(text: string, query: string): number | null {
   if (t.startsWith(q)) score += 10;
   return score - t.length * 0.01;
 }
+
+/** Order key just after `id` among its siblings of the same kind (for a duplicate). */
+export function orderAfter(nodes: LibraryNode[], id: Id): string {
+  const node = nodes.find((n) => n.id === id);
+  if (!node) return generateKeyBetween(null, null);
+  const siblings = childrenOf(nodes, node.spaceId, node.parentId).filter((n) => n.kind === node.kind);
+  const at = siblings.findIndex((n) => n.id === id);
+  return generateKeyBetween(node.order, siblings[at + 1]?.order ?? null);
+}
+
+/** "Plan" → "Plan copy", then "Plan copy 2", … skipping names already taken. */
+export function copyName(name: string, taken: Iterable<string>): string {
+  const used = new Set(taken);
+  const base = `${name} copy`;
+  if (!used.has(base)) return base;
+  for (let i = 2; ; i++) if (!used.has(`${base} ${i}`)) return `${base} ${i}`;
+}
+
+/** New order key moving one item a step left (-1) or right (1) in its list, or null at the end. */
+export function stepOrder<T extends { id: string; order: string }>(items: T[], id: string, direction: 1 | -1): string | null {
+  const list = sortByOrder(items);
+  const at = list.findIndex((x) => x.id === id);
+  if (at < 0) return null;
+  const others = list.filter((x) => x.id !== id);
+  const target = at + direction;
+  if (target < 0 || target >= list.length) return null;
+  // Slot between others[target - 1] and others[target].
+  return generateKeyBetween(others[target - 1]?.order ?? null, others[target]?.order ?? null);
+}

@@ -2,13 +2,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../lib/store";
 import { ancestorsOf, fuzzyScore, isHidden, isInside, sortByOrder } from "../lib/tree";
 import type { Id, Library } from "../lib/types";
-import { CanvasIcon, FolderIcon } from "../components/icons";
+import { CanvasIcon, FolderIcon, PlusIcon } from "../components/icons";
 import { Highlight } from "../components/Highlight";
 import { useDrawingSearch } from "../lib/search";
 
 interface Entry {
   key: string;
-  kind: "canvas" | "folder" | "space";
+  kind: "canvas" | "folder" | "space" | "new";
+  /** The canvas or folder behind the entry (for ⌥↩ and previews). */
+  nodeId?: Id;
+  spaceId?: Id;
   label: string;
   /** Where it lives, shown dimmed after the name. */
   where: string;
@@ -19,10 +22,30 @@ interface Entry {
 }
 
 const MAX_RESULTS = 50;
+const isMac = navigator.userAgent.includes("Mac");
+
+/** "New canvas “query”" at the end of the list (also ⌘↩): a canvas named after what you typed. */
+function newCanvasEntry(query: string): Entry {
+  const name = query.trim();
+  return {
+    key: "new-canvas",
+    kind: "new",
+    label: name ? `New canvas “${name}”` : "New canvas",
+    where: "",
+    run: () => {
+      const app = useApp.getState();
+      app.setView("canvas");
+      app.createCanvas();
+      const lib = useApp.getState().library;
+      const id = lib?.lastCanvasBySpace[lib.activeSpaceId];
+      if (id && name) app.renameNode(id, name);
+    },
+  };
+}
 
 const pathOf = (library: Library, id: Id, spaceId: Id) =>
   [library.spaces.find((s) => s.id === spaceId)?.name ?? "", ...ancestorsOf(library.nodes, id).map((a) => a.name)].join(
-    " / ",
+    " › ",
   );
 
 /** Everything you can open: canvases, folders and spaces, from every space. */
@@ -33,6 +56,7 @@ function openEntries(library: Library): Entry[] {
     kind: "space",
     label: s.name,
     where: "Space",
+    spaceId: s.id,
     color: s.color,
     run: () => selectSpace(s.id),
   }));
@@ -42,6 +66,8 @@ function openEntries(library: Library): Entry[] {
     .map((n) => ({
       key: n.id,
       kind: n.kind,
+      nodeId: n.id,
+      spaceId: n.spaceId,
       label: n.name,
       where: pathOf(library, n.id, n.spaceId),
       run: () => (n.kind === "canvas" ? openCanvas(n.id) : revealNode(n.id)),
@@ -80,8 +106,10 @@ export function JumpBar() {
   const jump = useApp((s) => s.jump);
   const library = useApp((s) => s.library);
   const closeJump = useApp((s) => s.closeJump);
+  const thumbs = useApp((s) => s.thumbnails);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  const [scope, setScope] = useState<"space" | "all">("all");
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -94,7 +122,11 @@ export function JumpBar() {
 
   const results = useMemo(() => {
     if (!jump || !library) return [];
-    const all = jump.mode === "open" ? openEntries(library) : moveEntries(library, jump.nodeId);
+    const everything = jump.mode === "open" ? openEntries(library) : moveEntries(library, jump.nodeId);
+    const all =
+      jump.mode === "open" && scope === "space"
+        ? everything.filter((e) => e.kind !== "space" && e.spaceId === library.activeSpaceId)
+        : everything;
     if (!query.trim()) return all.slice(0, MAX_RESULTS);
     const byName = all
       .map((e) => ({ e, score: fuzzyScore(e.label, query) ?? (fuzzyScore(`${e.where} ${e.label}`, query) ?? -Infinity) - 20 }))
@@ -106,11 +138,14 @@ export function JumpBar() {
     const listed = new Set(byName.map((e) => e.key));
     const inDrawings: Entry[] = drawingHits
       .filter((h) => !listed.has(h.id))
+      .filter((h) => scope === "all" || library.nodes.find((x) => x.id === h.id)?.spaceId === library.activeSpaceId)
       .map((h) => {
         const n = library.nodes.find((x) => x.id === h.id)!;
         return {
           key: `text:${h.id}`,
           kind: "canvas",
+          nodeId: n.id,
+          spaceId: n.spaceId,
           label: n.name,
           where: pathOf(library, n.id, n.spaceId),
           snippet: h.snippet,
@@ -120,8 +155,15 @@ export function JumpBar() {
           },
         };
       });
-    return [...byName, ...inDrawings].slice(0, MAX_RESULTS);
-  }, [jump, library, query, drawingHits]);
+    const results = [...byName, ...inDrawings].slice(0, MAX_RESULTS);
+    if (jump.mode === "open") results.push(newCanvasEntry(query));
+    return results;
+  }, [jump, library, query, drawingHits, scope]);
+
+  // Previews for the canvases in view.
+  useEffect(() => {
+    for (const r of results.slice(0, 12)) if (r.kind === "canvas" && r.nodeId) useApp.getState().loadThumbnail(r.nodeId);
+  }, [results]);
 
   useEffect(() => {
     listRef.current?.querySelector(".jump-item.on")?.scrollIntoView({ block: "nearest" });
@@ -136,9 +178,18 @@ export function JumpBar() {
   };
 
   const onKey = (e: React.KeyboardEvent) => {
+    const mod = isMac ? e.metaKey : e.ctrlKey;
     if (e.key === "ArrowDown") setIndex((i) => Math.min(i + 1, results.length - 1));
     else if (e.key === "ArrowUp") setIndex((i) => Math.max(i - 1, 0));
-    else if (e.key === "Enter") choose(results[index]);
+    else if (e.key === "Enter" && mod && !moving) choose(newCanvasEntry(query));
+    else if (e.key === "Enter" && e.altKey && !moving) {
+      const r = results[index];
+      if (r?.nodeId) {
+        closeJump();
+        useApp.getState().revealNode(r.nodeId);
+        if (r.kind === "folder") useApp.getState().setFocusFolder(r.nodeId);
+      }
+    } else if (e.key === "Enter") choose(results[index]);
     else if (e.key === "Escape") closeJump();
     else return;
     e.preventDefault();
@@ -149,6 +200,18 @@ export function JumpBar() {
     <div className="overlay" onMouseDown={closeJump}>
       <div className="jump" role="dialog" aria-label={moving ? "Move to" : "Jump to"} onMouseDown={(e) => e.stopPropagation()}>
         {moving && <div className="jump-title">Move “{moving.name}” to…</div>}
+        {!moving && (
+          <div className="jump-scope">
+            <div className="segmented small">
+              <button className={scope === "space" ? "on" : ""} onClick={() => setScope("space")}>
+                This space
+              </button>
+              <button className={scope === "all" ? "on" : ""} onClick={() => setScope("all")}>
+                All spaces
+              </button>
+            </div>
+          </div>
+        )}
         <input
           autoFocus
           className="jump-input"
@@ -171,7 +234,11 @@ export function JumpBar() {
               onClick={() => choose(r)}
             >
               <span className="row-icon">
-                {r.kind === "space" ? (
+                {r.kind === "new" ? (
+                  <PlusIcon />
+                ) : r.kind === "canvas" && r.nodeId && thumbs[r.nodeId] ? (
+                  <img className="jump-thumb" src={thumbs[r.nodeId]!} alt="" draggable={false} />
+                ) : r.kind === "space" ? (
                   <span className="space-dot" style={{ background: r.color }} />
                 ) : r.kind === "folder" ? (
                   <FolderIcon />
@@ -190,6 +257,33 @@ export function JumpBar() {
               <span className="jump-where">{r.where}</span>
             </button>
           ))}
+        </div>
+        <div className="jump-foot">
+          {moving ? (
+            <>
+              <span>
+                <kbd>↩</kbd> Move here
+              </span>
+              <span>
+                <kbd>esc</kbd> Close
+              </span>
+            </>
+          ) : (
+            <>
+              <span>
+                <kbd>↩</kbd> Open
+              </span>
+              <span>
+                <kbd>{isMac ? "⌥↩" : "Alt+↩"}</kbd> Show in sidebar
+              </span>
+              <span>
+                <kbd>{isMac ? "⌘↩" : "Ctrl+↩"}</kbd> New canvas
+              </span>
+              <span>
+                <kbd>esc</kbd> Close
+              </span>
+            </>
+          )}
         </div>
       </div>
     </div>

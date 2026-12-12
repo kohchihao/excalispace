@@ -35,6 +35,8 @@ const PATHS = {
   music: '<path d="M6 12.2V3.8l7-1.3v8.4"/><circle cx="4.5" cy="12.2" r="1.5"/><circle cx="11.5" cy="10.9" r="1.5"/>',
   star: '<path d="M8 2.4l1.7 3.5 3.8.5-2.8 2.7.7 3.8L8 11.1l-3.4 1.8.7-3.8-2.8-2.7 3.8-.5z"/>',
   check: '<path d="M3.5 8.5l3 3 6-7"/>',
+  share: '<path d="M8 9.5V2.5M5.5 5L8 2.5 10.5 5M5 7H4a1.5 1.5 0 0 0-1.5 1.5v4A1.5 1.5 0 0 0 4 14h8a1.5 1.5 0 0 0 1.5-1.5v-4A1.5 1.5 0 0 0 12 7h-1"/>',
+  finder: '<rect x="2.5" y="2.5" width="11" height="11" rx="2.2"/><path d="M8 2.5c-1 2.2-1.2 4.4-.6 6.6M5.5 6v.6M10.5 6v.6M5.2 10.2c1.7 1.1 3.9 1.1 5.6 0"/>',
 } as const;
 
 export type IconName = keyof typeof PATHS;
