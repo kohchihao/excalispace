@@ -1,0 +1,106 @@
+# Builds the release (not Dev) app for macOS and publishes it as a GitHub
+# pre-release. Runs when a version tag is pushed:
+#
+#   git tag v0.1.0-alpha.2 && git push origin v0.1.0-alpha.2
+#
+# Tags with a "-" in them (v0.1.0-alpha.1, v0.2.0-beta.1) are marked as
+# pre-releases. The builds are not signed or notarised; see "Install an alpha
+# build" in README.md for how to open them.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.create.outputs.result }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: create
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const tag = context.ref.replace("refs/tags/", "");
+            const notes = fs.existsSync(".github/release-notes.md")
+              ? fs.readFileSync(".github/release-notes.md", "utf8")
+              : "";
+            const { data } = await github.rest.repos.createRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag_name: tag,
+              name: `Excalispace ${tag.replace(/^v/, "")}`,
+              body: notes,
+              draft: true,
+              prerelease: tag.includes("-"),
+            });
+            return data.id;
+
+  build-macos:
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin # Apple silicon (M1 and later)
+          - target: x86_64-apple-darwin # Intel Macs
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: ${{ matrix.target }}
+
+      - run: npm ci
+
+      - name: Test
+        run: |
+          npm test
+          cd src-tauri && cargo test --target ${{ matrix.target }}
+        # The Intel tests can't run on an Apple silicon runner; build only.
+        if: matrix.target == 'aarch64-apple-darwin'
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Ad-hoc signature: no Apple account needed. macOS still asks once
+          # before opening it, but won't call the app "damaged".
+          APPLE_SIGNING_IDENTITY: "-"
+        with:
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          args: --target ${{ matrix.target }} --bundles app,dmg
+
+  publish-release:
+    needs: [create-release, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.repos.updateRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: ${{ needs.create-release.outputs.release_id }},
+              draft: false,
+            });
