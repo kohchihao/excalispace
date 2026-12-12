@@ -5,8 +5,10 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CanvasView, flushScenes } from "./components/CanvasView";
 import { DeleteConfirm } from "./components/DeleteConfirm";
 import { Header } from "./components/Header";
-import { SidebarIcon } from "./components/icons";
+import { Icon, SidebarIcon } from "./components/icons";
 import { Sidebar } from "./components/Sidebar";
+import { inkFor } from "./lib/color";
+import { trackDocumentEdited } from "./lib/documentEdited";
 import { commandForKey, runCommand, setSaveNowHandler } from "./lib/commands";
 import { useDrag } from "./lib/drag";
 import { hideNotice, useNotice } from "./lib/notice";
@@ -48,7 +50,20 @@ export function App() {
     };
     window.addEventListener("keydown", onKey, true);
 
-    const cleanups: Array<() => void> = [() => window.removeEventListener("keydown", onKey, true)];
+    // A window in the background greys its selection and default button, as on the Mac.
+    const root = document.documentElement;
+    const onFocus = () => root.classList.remove("window-inactive");
+    const onBlur = () => root.classList.add("window-inactive");
+    if (!document.hasFocus()) onBlur();
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+
+    const cleanups: Array<() => void> = [
+      () => window.removeEventListener("keydown", onKey, true),
+      () => window.removeEventListener("focus", onFocus),
+      () => window.removeEventListener("blur", onBlur),
+      trackDocumentEdited(),
+    ];
     if (isTauri()) {
       // Native menu items arrive as "menu" events carrying a command id.
       const unlisten = listen<string>("menu", (e) => runCommand(e.payload));
@@ -88,7 +103,7 @@ export function App() {
   return (
     <div
       className={`app ${focusMode ? "focus" : ""} ${sidebarOpen ? "" : "no-sidebar"}`}
-      style={{ ["--space-color" as string]: spaceColor }}
+      style={{ ["--space-color" as string]: spaceColor, ["--space-ink" as string]: spaceColor ? inkFor(spaceColor) : undefined }}
       onTransitionEnd={onTransitionEnd}
     >
       {/* macOS: one sidebar button on the traffic-light row, in the same spot
@@ -174,14 +189,15 @@ function DragGhost() {
 
 function EmptySpace() {
   return (
-    <div className="empty-space">
+    <div className="empty-state">
+      <Icon name="canvas" size={40} className="empty-glyph" strokeWidth={1} />
       <p>This space has no canvases yet.</p>
       <div className="dialog-actions">
-        <button className="btn primary" onClick={() => useApp.getState().createCanvas(null)}>
-          New canvas
-        </button>
         <button className="btn" onClick={() => useApp.getState().setImportOpen(true)}>
           Import…
+        </button>
+        <button className="btn primary" onClick={() => useApp.getState().createCanvas(null)}>
+          New Canvas
         </button>
       </div>
     </div>

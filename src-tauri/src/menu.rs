@@ -13,6 +13,12 @@ const TOGGLE_SIDEBAR: &str = "Ctrl+Cmd+S";
 #[cfg(not(target_os = "macos"))]
 const TOGGLE_SIDEBAR: &str = "Ctrl+Alt+S";
 
+/// Show in Finder: ⌥⌘R on macOS; Ctrl+Alt+R elsewhere.
+#[cfg(target_os = "macos")]
+const SHOW_IN_FINDER: &str = "Alt+Cmd+R";
+#[cfg(not(target_os = "macos"))]
+const SHOW_IN_FINDER: &str = "Ctrl+Alt+R";
+
 /// All canvases grid: ⌃⌘G on macOS; Ctrl+Alt+G elsewhere.
 #[cfg(target_os = "macos")]
 const TOGGLE_GRID: &str = "Ctrl+Cmd+G";
@@ -24,6 +30,7 @@ pub const COMMANDS: &[&str] = &[
     "toggle-sidebar", "focus-mode", "jump", "move-to", "toggle-grid", "import",
     "next-space", "prev-space", "export-all", "reveal-data",
     "theme-light", "theme-dark", "theme-system", "copy-real-into-dev",
+    "settings", "duplicate-canvas", "show-in-finder", "export-png", "archive-canvas", "delete-canvas", "new-space",
     "space-1", "space-2", "space-3", "space-4", "space-5", "space-6", "space-7", "space-8", "space-9",
 ];
 
@@ -57,6 +64,14 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let canvas = canvas
         .item(&item(app, "jump", "Go to…", "CmdOrCtrl+O")?)
         .item(&item(app, "move-to", "Move Canvas to…", "CmdOrCtrl+Shift+M")?)
+        // No shortcuts on these three: ⌘D, ⌘⌫ and ⌥⌘⌫ belong to the drawing
+        // (duplicate shapes, delete text) while you work in it.
+        .item(&MenuItem::with_id(app, "duplicate-canvas", "Duplicate Canvas", true, None::<&str>)?)
+        .item(&item(app, "show-in-finder", if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in Folder" }, SHOW_IN_FINDER)?)
+        .item(&MenuItem::with_id(app, "export-png", "Export Canvas as PNG…", true, None::<&str>)?)
+        .separator()
+        .item(&MenuItem::with_id(app, "archive-canvas", "Archive Canvas", true, None::<&str>)?)
+        .item(&MenuItem::with_id(app, "delete-canvas", "Delete Canvas…", true, None::<&str>)?)
         .separator()
         .item(&item(app, "next-canvas", "Next Canvas", "Ctrl+Tab")?)
         .item(&item(app, "prev-canvas", "Previous Canvas", "Ctrl+Shift+Tab")?)
@@ -77,6 +92,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let canvas = canvas.build()?;
 
     let mut spaces = SubmenuBuilder::new(app, "Spaces")
+        .item(&MenuItem::with_id(app, "new-space", "New Space…", true, None::<&str>)?)
+        .separator()
         .item(&item(app, "next-space", "Next Space", "CmdOrCtrl+Alt+Right")?)
         .item(&item(app, "prev-space", "Previous Space", "CmdOrCtrl+Alt+Left")?)
         .separator();
@@ -85,7 +102,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     }
     let spaces = spaces.build()?;
 
-    let sidebar = item(app, "toggle-sidebar", "Toggle Sidebar", TOGGLE_SIDEBAR)?;
+    let sidebar = item(app, "toggle-sidebar", "Show or Hide Sidebar", TOGGLE_SIDEBAR)?;
     let focus = item(app, "focus-mode", "Focus Mode", "CmdOrCtrl+Shift+F")?;
     let grid = item(app, "toggle-grid", "All Canvases", TOGGLE_GRID)?;
 
@@ -119,6 +136,21 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             .item(&theme)
             .build()?,
     };
+
+    // Settings… ⌘, : in the app menu on macOS (after About), else at the end of Canvas.
+    let settings = item(app, "settings", "Settings…", "CmdOrCtrl+,")?;
+    let app_menu = if cfg!(target_os = "macos") {
+        menu.items()?.into_iter().next().and_then(|k| match k {
+            MenuItemKind::Submenu(s) => Some(s),
+            _ => None,
+        })
+    } else {
+        None
+    };
+    match app_menu {
+        Some(m) => m.insert_items(&[&PredefinedMenuItem::separator(app)?, &settings], 1)?,
+        None => canvas.append_items(&[&PredefinedMenuItem::separator(app)?, &settings])?,
+    }
 
     // Insert our menus before Window/Help so the order reads naturally.
     let count = menu.items()?.len();

@@ -122,10 +122,11 @@ export function CanvasView({ canvasId, theme, zen }: Props) {
       // Panning and zooming alone are saved when you leave the canvas, not on every frame.
       pendingSaves.set(canvasId, save);
       if (contentSignature(snap) === savedContent.current) return;
+      if (useApp.getState().saveState !== "dirty") setSaveState("dirty");
       clearTimeout(timer.current);
       timer.current = setTimeout(() => void save(), SCENE_SAVE_DELAY_MS);
     },
-    [canvasId, save],
+    [canvasId, save, setSaveState],
   );
 
   // Switching canvas (unmount) writes anything still pending.

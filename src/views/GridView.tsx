@@ -4,6 +4,7 @@ import { ancestorsOf, isHidden } from "../lib/tree";
 import { relativeTime } from "../lib/time";
 import type { Library, LibraryNode } from "../lib/types";
 import { CanvasIcon } from "../components/icons";
+import { EmptyState } from "../components/EmptyState";
 
 type Sort = "recent" | "name";
 type Scope = "space" | "all";
@@ -38,7 +39,17 @@ export function GridView() {
         <Segmented<Sort> value={sort} onChange={setSort} options={{ recent: "Recent", name: "Name" }} />
       </div>
       {canvases.length === 0 ? (
-        <div className="empty">No canvases here yet.</div>
+        <EmptyState
+          glyph="grid"
+          text={scope === "all" ? "No canvases yet." : "This space has no canvases yet."}
+          action={{
+            label: "New Canvas",
+            onSelect: () => {
+              useApp.getState().setView("canvas");
+              useApp.getState().createCanvas(null);
+            },
+          }}
+        />
       ) : (
         <div className="cards">
           {canvases.map((n) => (

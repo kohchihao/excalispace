@@ -8,6 +8,7 @@ import { ancestorsOf, isHidden, sortByOrder } from "../lib/tree";
 import type { Library, Space } from "../lib/types";
 import { ColorPicker } from "./ColorPicker";
 import { ArchiveIcon, CanvasIcon, GridIcon, ImportIcon, PlusIcon, SearchIcon, SidebarIcon } from "./icons";
+import { EmptyState } from "./EmptyState";
 import { Highlight } from "./Highlight";
 import { InlineInput } from "./InlineInput";
 import { Menu } from "./Menu";
@@ -70,7 +71,6 @@ export function Sidebar() {
             <GridIcon />
           </span>
           <span className="row-name">All canvases</span>
-          <kbd>{isMac ? "⌃⌘G" : "Ctrl+Alt+G"}</kbd>
         </button>
         <button className="row" onClick={() => useApp.getState().setImportOpen(true)}>
           <span className="row-icon">
@@ -122,7 +122,6 @@ export function Sidebar() {
             <PlusIcon />
           </span>
           <span className="row-name">New canvas</span>
-          <kbd>{mod}N</kbd>
         </button>
       </div>
 
@@ -163,7 +162,7 @@ function SearchResults({ library, query, activeCanvasId }: { library: Library; q
   };
 
   if (byName.length === 0 && inDrawings.length === 0)
-    return <div className="empty">No canvases match “{query}”</div>;
+    return <EmptyState small glyph="search" text={`No canvases in this space match “${query.trim()}”.`} />;
   return (
     <div className="tree">
       {byName.map((n) => {

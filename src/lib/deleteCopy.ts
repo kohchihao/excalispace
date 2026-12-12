@@ -1,5 +1,5 @@
 /**
- * Wording for the delete confirmation (ConfirmDialog): what is being deleted,
+ * Wording for the delete alert (ConfirmDialog): what is being deleted,
  * what goes with it, and whether Archive is offered as the softer option.
  */
 import { descendantsOf } from "./tree";
@@ -8,7 +8,7 @@ import type { Library } from "./types";
 export type DeleteCopy = {
   title: string;
   body: string;
-  /** Offer "Archive instead": only for canvases and folders still in the sidebar. */
+  /** Offer "Move to Archive": only for canvases and folders still in the sidebar. */
   canArchive: boolean;
 };
 
@@ -42,7 +42,7 @@ export function deleteCopy(library: Library, id: string): DeleteCopy | null {
       canArchive: false,
     };
   }
-  const archiveHint = " Archive hides it from the sidebar and keeps the files.";
+  const archiveHint = " Move to Archive hides it from the sidebar and keeps the files.";
   if (node.kind === "folder") {
     const inside = descendantsOf(library.nodes, id).length - 1;
     return {

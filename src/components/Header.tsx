@@ -8,9 +8,10 @@ const isMac = navigator.userAgent.includes("Mac");
 
 const VIEW_TITLE: Record<MainView, string> = { canvas: "", grid: "All canvases", archive: "Archive" };
 
-const SAVE_LABEL = { idle: "", saving: "Saving…", saved: "Saved to disk", error: "Couldn't save" } as const;
+/* Saving is silent, as in a Mac document: the close button shows a dot while
+   there are unsaved edits (src/lib/documentEdited.ts). Only a failure is shown. */
 
-/** Strip above the canvas: breadcrumb and save status. Also the window's drag area. */
+/** Strip above the canvas: the title (Space › Folder › Canvas). Also the window's drag area. */
 export function Header({ canvas, view }: { canvas: LibraryNode | undefined; view: MainView }) {
   const library = useApp((s) => s.library!);
   const saveState = useApp((s) => s.saveState);
@@ -31,16 +32,18 @@ export function Header({ canvas, view }: { canvas: LibraryNode | undefined; view
         {crumbs.map((c, i) => (
           <span key={i} className="crumb" data-tauri-drag-region>
             {c}
-            <span className="sep">/</span>
+            <span className="sep">›</span>
           </span>
         ))}
         <span className="crumb current" data-tauri-drag-region>
           {current}
         </span>
       </nav>
-      <span className={`save-state ${saveState}`} data-tauri-drag-region>
-        {SAVE_LABEL[saveState]}
-      </span>
+      {saveState === "error" && (
+        <span className="save-state error" data-tauri-drag-region>
+          Couldn't save
+        </span>
+      )}
     </header>
   );
 }

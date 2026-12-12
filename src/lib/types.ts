@@ -41,4 +41,5 @@ export interface Library {
   lastCanvasBySpace: Record<Id, Id>;
 }
 
-export type SaveState = "idle" | "saving" | "saved" | "error";
+/** "dirty": edited, not yet written (the Mac close button shows a dot). */
+export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
