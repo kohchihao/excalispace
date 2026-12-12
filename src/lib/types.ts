@@ -3,8 +3,10 @@ export type Id = string;
 export interface Space {
   id: Id;
   name: string;
-  /** One or two characters shown on the space chip. */
+  /** One or two characters shown on the space chip when it has no glyph. */
   icon: string;
+  /** A symbol for the chip (New Space › Icon); see SPACE_GLYPHS. */
+  glyph?: string;
   /** CSS colour for the chip and accents. */
   color: string;
   /** Fractional index key; sort ascending. */
@@ -41,4 +43,5 @@ export interface Library {
   lastCanvasBySpace: Record<Id, Id>;
 }
 
-export type SaveState = "idle" | "saving" | "saved" | "error";
+/** "dirty": edited, not yet written (the Mac close button shows a dot). */
+export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";

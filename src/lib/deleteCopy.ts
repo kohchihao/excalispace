@@ -1,5 +1,5 @@
 /**
- * Wording for the delete confirmation (ConfirmDialog): what is being deleted,
+ * Wording for the delete alert (ConfirmDialog): what is being deleted,
  * what goes with it, and whether Archive is offered as the softer option.
  */
 import { descendantsOf } from "./tree";
@@ -8,7 +8,9 @@ import type { Library } from "./types";
 export type DeleteCopy = {
   title: string;
   body: string;
-  /** Offer "Archive instead": only for canvases and folders still in the sidebar. */
+  /** A second paragraph, shown under the body: what Move to Archive does. */
+  note?: string;
+  /** Offer "Move to Archive": only for canvases and folders still in the sidebar. */
   canArchive: boolean;
 };
 
@@ -42,7 +44,7 @@ export function deleteCopy(library: Library, id: string): DeleteCopy | null {
       canArchive: false,
     };
   }
-  const archiveHint = " Archive hides it from the sidebar and keeps the files.";
+  const archiveNote = "Move to Archive hides it from the sidebar and keeps the files.";
   if (node.kind === "folder") {
     const inside = descendantsOf(library.nodes, id).length - 1;
     return {
@@ -50,13 +52,15 @@ export function deleteCopy(library: Library, id: string): DeleteCopy | null {
       body:
         (inside > 0
           ? `It and the ${plural(inside, "item", "items")} inside are deleted, files included. This can't be undone.`
-          : "The folder is empty. This can't be undone.") + (inside > 0 ? archiveHint : ""),
+          : "The folder is empty. This can't be undone."),
+      note: inside > 0 ? archiveNote : undefined,
       canArchive: inside > 0,
     };
   }
   return {
     title: `Delete “${node.name}”?`,
-    body: "The drawing and its file are deleted. This can't be undone." + archiveHint,
+    body: "The drawing and its file are deleted. This can't be undone.",
+    note: archiveNote,
     canArchive: true,
   };
 }

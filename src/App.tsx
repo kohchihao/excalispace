@@ -4,9 +4,13 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CanvasView, flushScenes } from "./components/CanvasView";
 import { DeleteConfirm } from "./components/DeleteConfirm";
+import { ContextMenuHost } from "./components/Menu";
+import { SpaceEditor } from "./components/SpaceEditor";
 import { Header } from "./components/Header";
-import { SidebarIcon } from "./components/icons";
+import { Icon, SidebarIcon } from "./components/icons";
 import { Sidebar } from "./components/Sidebar";
+import { inkFor } from "./lib/color";
+import { trackDocumentEdited } from "./lib/documentEdited";
 import { commandForKey, runCommand, setSaveNowHandler } from "./lib/commands";
 import { useDrag } from "./lib/drag";
 import { hideNotice, useNotice } from "./lib/notice";
@@ -17,6 +21,9 @@ import { ArchiveView } from "./views/ArchiveView";
 import { GridView } from "./views/GridView";
 import { ImportDialog } from "./views/ImportDialog";
 import { JumpBar } from "./views/JumpBar";
+import { Settings } from "./views/Settings";
+import { Welcome } from "./views/Welcome";
+import { usePrefs } from "./lib/prefs";
 
 const flushAll = async () => {
   await Promise.all([flushScenes(), flushLibrary()]);
@@ -30,6 +37,8 @@ export function App() {
   const view = useApp((s) => s.view);
   // View › Theme: Light, Dark, or follow the Mac (the default).
   const theme = useTheme();
+  const tint = usePrefs((s) => s.tint);
+  const darkCanvas = usePrefs((s) => s.darkCanvas);
 
   useEffect(() => {
     void useApp.getState().init();
@@ -48,7 +57,20 @@ export function App() {
     };
     window.addEventListener("keydown", onKey, true);
 
-    const cleanups: Array<() => void> = [() => window.removeEventListener("keydown", onKey, true)];
+    // A window in the background greys its selection and default button, as on the Mac.
+    const root = document.documentElement;
+    const onFocus = () => root.classList.remove("window-inactive");
+    const onBlur = () => root.classList.add("window-inactive");
+    if (!document.hasFocus()) onBlur();
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+
+    const cleanups: Array<() => void> = [
+      () => window.removeEventListener("keydown", onKey, true),
+      () => window.removeEventListener("focus", onFocus),
+      () => window.removeEventListener("blur", onBlur),
+      trackDocumentEdited(),
+    ];
     if (isTauri()) {
       // Native menu items arrive as "menu" events carrying a command id.
       const unlisten = listen<string>("menu", (e) => runCommand(e.payload));
@@ -66,6 +88,9 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+  useEffect(() => {
+    document.documentElement.classList.toggle("no-tint", !tint);
+  }, [tint]);
 
   if (loadError) return <div className="fatal">Couldn't open your library: {loadError}</div>;
   if (!library) return null;
@@ -88,7 +113,7 @@ export function App() {
   return (
     <div
       className={`app ${focusMode ? "focus" : ""} ${sidebarOpen ? "" : "no-sidebar"}`}
-      style={{ ["--space-color" as string]: spaceColor }}
+      style={{ ["--space-color" as string]: spaceColor, ["--space-ink" as string]: spaceColor ? inkFor(spaceColor) : undefined }}
       onTransitionEnd={onTransitionEnd}
     >
       {/* macOS: one sidebar button on the traffic-light row, in the same spot
@@ -120,7 +145,7 @@ export function App() {
         ) : (
           <div className="editor">
             {canvas ? (
-              <CanvasView key={canvas.id} canvasId={canvas.id} theme={theme} zen={focusMode} />
+              <CanvasView key={canvas.id} canvasId={canvas.id} theme={darkCanvas ? theme : "light"} zen={focusMode} />
             ) : (
               <EmptySpace />
             )}
@@ -130,6 +155,10 @@ export function App() {
       <JumpBar />
       <ImportDialog />
       <DeleteConfirm />
+      <SpaceEditor />
+      <Settings />
+      <Welcome />
+      <ContextMenuHost />
       <DragGhost />
       <NoticeBar />
     </div>
@@ -174,14 +203,15 @@ function DragGhost() {
 
 function EmptySpace() {
   return (
-    <div className="empty-space">
+    <div className="empty-state">
+      <Icon name="canvas" size={40} className="empty-glyph" strokeWidth={1} />
       <p>This space has no canvases yet.</p>
       <div className="dialog-actions">
-        <button className="btn primary" onClick={() => useApp.getState().createCanvas(null)}>
-          New canvas
-        </button>
         <button className="btn" onClick={() => useApp.getState().setImportOpen(true)}>
           Import…
+        </button>
+        <button className="btn primary" onClick={() => useApp.getState().createCanvas(null)}>
+          New Canvas
         </button>
       </div>
     </div>

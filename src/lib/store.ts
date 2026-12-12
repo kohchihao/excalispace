@@ -7,11 +7,13 @@ import {
   ancestorsOf,
   canvasesInOrder,
   childrenOf,
+  deletesOpenCanvas,
   descendantsOf,
   isHidden,
   orderAfterLast,
   orderBeforeFirst,
   parentForNewItem,
+  stepOrder,
   placeNode,
   sortByOrder,
   type DropTarget,
@@ -62,6 +64,14 @@ function defaultLibrary(): Library {
 export type MainView = "canvas" | "grid" | "archive";
 /** The ⌘O bar: jump to anything, or pick where to move a canvas or folder. */
 export type Jump = { mode: "open" } | { mode: "move"; nodeId: Id };
+/** Sidebar search: which spaces, and whether to look inside drawings too. */
+export interface SearchOptions {
+  scope: "space" | "all";
+  inDrawings: boolean;
+}
+/** The New Space popover, or editing an existing space in it. */
+export type SpaceEditor = { mode: "new" } | { mode: "edit"; spaceId: Id };
+export type SettingsPane = "general" | "appearance";
 /**
  * Where new canvases go: the folder last clicked in the sidebar (or the space
  * root), or the folder of the canvas last opened. `clicked` marks a folder the
@@ -106,12 +116,18 @@ interface AppState {
   selectSpaceByIndex(index: number): void;
   /** Go to the next (1) or previous (-1) space in the space bar; stops at the ends. */
   stepSpace(direction: 1 | -1): void;
-  createSpace(): void;
+  /** Add a space and switch to it. Without details it gets a name to edit inline. */
+  createSpace(details?: { name: string; color: string; glyph?: string }): void;
+  updateSpace(id: Id, patch: Partial<Pick<Space, "name" | "color" | "glyph">>): void;
+  /** Move a space one step left (-1) or right (1) in the space bar. */
+  moveSpace(id: Id, direction: 1 | -1): void;
   renameSpace(id: Id, name: string): void;
   setSpaceColor(id: Id, color: string): void;
   deleteSpace(id: Id): void;
 
   openCanvas(id: Id): void;
+  /** Open a canvas with the sidebar and title hidden. */
+  openInFocus(id: Id): void;
   cycleCanvas(direction: 1 | -1): void;
   createCanvas(parentId?: Id | null): void;
   createFolder(parentId?: Id | null): void;
@@ -132,6 +148,14 @@ interface AppState {
   mutateLibrary(fn: (lib: Library) => Library): void;
   importOpen: boolean;
   setImportOpen(open: boolean): void;
+  searchOptions: SearchOptions;
+  setSearchOptions(patch: Partial<SearchOptions>): void;
+  spaceEditor: SpaceEditor | null;
+  setSpaceEditor(editor: SpaceEditor | null): void;
+  settings: SettingsPane | null;
+  setSettings(pane: SettingsPane | null): void;
+  welcomeOpen: boolean;
+  setWelcomeOpen(open: boolean): void;
   /** Note that a canvas was edited (sorts it as recent). */
   touchCanvas(id: Id): void;
   setThumbnail(id: Id, url: string | null): void;
@@ -219,8 +243,9 @@ export const useApp = create<AppState>()((set, get) => {
         if (loaded) {
           set({ library: loaded });
         } else {
+          // First launch: a fresh library, and the welcome window over it.
           const lib = defaultLibrary();
-          set({ library: lib });
+          set({ library: lib, welcomeOpen: true });
           await storage.saveLibrary(lib);
         }
       } catch (e) {
@@ -255,23 +280,44 @@ export const useApp = create<AppState>()((set, get) => {
       if (next) get().selectSpace(next.id);
     },
 
-    createSpace() {
+    createSpace(details) {
       const id = newId();
+      const name = details?.name.trim() || "New space";
       update((lib) => ({
         ...lib,
         spaces: [
           ...lib.spaces,
           {
             id,
-            name: "New space",
-            icon: "N",
-            color: SPACE_COLORS[lib.spaces.length % SPACE_COLORS.length],
+            name,
+            icon: iconFor(name),
+            glyph: details?.glyph,
+            color: details?.color ?? SPACE_COLORS[lib.spaces.length % SPACE_COLORS.length],
             order: orderAfterLast(lib.spaces),
           },
         ],
         activeSpaceId: id,
       }));
-      set({ editingId: id, search: "" });
+      set({ editingId: details ? null : id, search: "", view: "canvas", spaceEditor: null });
+    },
+
+    updateSpace(id, patch) {
+      update((lib) => ({
+        ...lib,
+        spaces: lib.spaces.map((s) => {
+          if (s.id !== id) return s;
+          const name = patch.name?.trim() || s.name;
+          return { ...s, ...patch, name, icon: iconFor(name) };
+        }),
+      }));
+    },
+
+    moveSpace(id, direction) {
+      update((lib) => {
+        const order = stepOrder(lib.spaces, id, direction);
+        if (!order) return lib;
+        return { ...lib, spaces: lib.spaces.map((s) => (s.id === id ? { ...s, order } : s)) };
+      });
     },
 
     renameSpace(id, name) {
@@ -323,6 +369,11 @@ export const useApp = create<AppState>()((set, get) => {
       });
     },
 
+    openInFocus(id) {
+      get().openCanvas(id);
+      set({ focusMode: true });
+    },
+
     cycleCanvas(direction) {
       const lib = get().library;
       if (!lib) return;
@@ -366,8 +417,11 @@ export const useApp = create<AppState>()((set, get) => {
       if (!lib) return;
       const doomed = descendantsOf(lib.nodes, id);
       const doomedIds = new Set(doomed.map((n) => n.id));
+      // Deleting the open canvas shows the space's canvas grid, not some other canvas.
+      const openId = get().view === "canvas" ? lib.lastCanvasBySpace[lib.activeSpaceId] : undefined;
+      const toGrid = deletesOpenCanvas(lib.nodes, openId, id);
       update((l) => fixActiveCanvases({ ...l, nodes: l.nodes.filter((n) => !doomedIds.has(n.id)) }));
-      set({ confirmDeleteId: null });
+      set(toGrid ? { confirmDeleteId: null, view: "grid", editingId: null } : { confirmDeleteId: null });
       for (const n of doomed) if (n.kind === "canvas") void storage.deleteScene(n.id);
     },
 
@@ -434,6 +488,14 @@ export const useApp = create<AppState>()((set, get) => {
     mutateLibrary: (fn) => update(fn),
     importOpen: false,
     setImportOpen: (importOpen) => set({ importOpen }),
+    searchOptions: { scope: "space", inDrawings: true },
+    setSearchOptions: (patch) => set((s) => ({ searchOptions: { ...s.searchOptions, ...patch } })),
+    spaceEditor: null,
+    setSpaceEditor: (spaceEditor) => set({ spaceEditor }),
+    settings: null,
+    setSettings: (settings) => set({ settings }),
+    welcomeOpen: false,
+    setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen }),
 
     touchCanvas(id) {
       update((lib) => ({

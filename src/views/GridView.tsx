@@ -4,6 +4,9 @@ import { ancestorsOf, isHidden } from "../lib/tree";
 import { relativeTime } from "../lib/time";
 import type { Library, LibraryNode } from "../lib/types";
 import { CanvasIcon } from "../components/icons";
+import { EmptyState } from "../components/EmptyState";
+import { showContextMenu } from "../lib/contextMenu";
+import { canvasMenu } from "../lib/nodeMenus";
 
 type Sort = "recent" | "name";
 type Scope = "space" | "all";
@@ -38,7 +41,17 @@ export function GridView() {
         <Segmented<Sort> value={sort} onChange={setSort} options={{ recent: "Recent", name: "Name" }} />
       </div>
       {canvases.length === 0 ? (
-        <div className="empty">No canvases here yet.</div>
+        <EmptyState
+          glyph="grid"
+          text={scope === "all" ? "No canvases yet." : "This space has no canvases yet."}
+          action={{
+            label: "New Canvas",
+            onSelect: () => {
+              useApp.getState().setView("canvas");
+              useApp.getState().createCanvas(null);
+            },
+          }}
+        />
       ) : (
         <div className="cards">
           {canvases.map((n) => (
@@ -58,10 +71,18 @@ function Card({ node, library, showSpace }: { node: LibraryNode; library: Librar
   const path = [
     ...(showSpace && space ? [space.name] : []),
     ...ancestorsOf(library.nodes, node.id).map((a) => a.name),
-  ].join(" / ");
+  ].join(" › ");
 
   return (
-    <button className="card" onClick={() => useApp.getState().openCanvas(node.id)} title={node.name}>
+    <button
+      className="card"
+      onClick={() => useApp.getState().openCanvas(node.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        void showContextMenu(e, canvasMenu(node));
+      }}
+      title={node.name}
+    >
       <div className="card-thumb">
         {thumb ? <img src={thumb} alt="" draggable={false} /> : <CanvasIcon />}
       </div>

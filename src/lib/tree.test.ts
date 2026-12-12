@@ -3,6 +3,10 @@ import {
   archivedRoots,
   canvasesInOrder,
   childrenOf,
+  copyName,
+  deletesOpenCanvas,
+  orderAfter,
+  stepOrder,
   dropTargetFor,
   fuzzyScore,
   isHidden,
@@ -134,5 +138,48 @@ describe("new canvases", () => {
     const folderOrder = orderBeforeFirst(childrenOf(base, "s1", null));
     const withFolder = [...base, node("newf", "folder", null, folderOrder)];
     expect(names(withFolder, null)).toEqual(["newf", "f1", "f2", "c3"]);
+  });
+});
+
+describe("duplicate and reorder helpers", () => {
+  const mk = (id: string, order: string, kind: "canvas" | "folder" = "canvas"): LibraryNode => ({
+    id, spaceId: "s", parentId: null, kind, name: id, order, createdAt: 0, updatedAt: 0,
+  });
+  it("orders a copy right after the original", () => {
+    const nodes = [mk("a", "a0"), mk("b", "a1"), mk("c", "a2")];
+    const key = orderAfter(nodes, "a");
+    expect(key > "a0" && key < "a1").toBe(true);
+    expect(orderAfter(nodes, "c") > "a2").toBe(true);
+  });
+  it("names copies without clashing", () => {
+    expect(copyName("Plan", ["Plan"])).toBe("Plan copy");
+    expect(copyName("Plan", ["Plan", "Plan copy", "Plan copy 2"])).toBe("Plan copy 3");
+  });
+  it("steps an item left and right", () => {
+    const items = [{ id: "x", order: "a0" }, { id: "y", order: "a1" }, { id: "z", order: "a2" }];
+    const left = stepOrder(items, "y", -1)!;
+    expect(left < "a0").toBe(true);
+    const right = stepOrder(items, "y", 1)!;
+    expect(right > "a2").toBe(true);
+    expect(stepOrder(items, "x", -1)).toBeNull();
+    expect(stepOrder(items, "z", 1)).toBeNull();
+  });
+});
+
+describe("deletesOpenCanvas", () => {
+  const nodes = [
+    node("f", "folder", null, "a0"),
+    node("c1", "canvas", "f", "a0"),
+    node("c2", "canvas", null, "a1"),
+  ];
+  it("is true for the open canvas itself", () => {
+    expect(deletesOpenCanvas(nodes, "c2", "c2")).toBe(true);
+  });
+  it("is true for a folder that holds the open canvas", () => {
+    expect(deletesOpenCanvas(nodes, "c1", "f")).toBe(true);
+  });
+  it("is false for another canvas, or when no canvas is open", () => {
+    expect(deletesOpenCanvas(nodes, "c1", "c2")).toBe(false);
+    expect(deletesOpenCanvas(nodes, undefined, "c2")).toBe(false);
   });
 });

@@ -1,3 +1,4 @@
+mod canvas_actions;
 mod export;
 mod import;
 mod menu;
@@ -6,10 +7,11 @@ mod storage;
 mod theme;
 mod variant;
 mod window_chrome;
+mod window_state;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 /// Set once the macOS translucent sidebar is in place; the web view then
 /// drops its own background so the blur shows through.
@@ -45,6 +47,8 @@ pub fn run() {
                     let _ = window.set_title(variant.display_name());
                 }
             }
+            // Reopen at the size and place it had last time.
+            window_state::restore(app.handle());
             let menu = menu::build(app.handle())?;
             app.set_menu(menu)?;
 
@@ -75,10 +79,22 @@ pub fn run() {
                 let _ = app.emit("menu", id.to_string());
             }
         })
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                if let Some(w) = window.app_handle().get_webview_window(window.label()) {
+                    window_state::track(&w);
+                }
+            }
+            tauri::WindowEvent::CloseRequested { .. } => window_state::save(window.app_handle()),
+            _ => {}
+        })
         .invoke_handler(tauri::generate_handler![
             js_log,
             window_style,
             window_chrome::traffic_lights,
+            canvas_actions::reveal_canvas,
+            canvas_actions::save_png,
+            canvas_actions::set_document_edited,
             theme::apply_theme,
             variant::app_variant,
             variant::copy_release_into_dev,
@@ -106,6 +122,12 @@ pub fn run() {
             export::reveal_data_folder,
             export::reveal_last_export,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Excalispace");
+        .build(tauri::generate_context!())
+        .expect("error while starting Excalispace")
+        .run(|app, event| {
+            // ⌘Q quits without closing the window first; remember its frame here too.
+            if let tauri::RunEvent::ExitRequested { .. } = event {
+                window_state::save(app);
+            }
+        });
 }

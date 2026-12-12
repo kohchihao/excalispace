@@ -1,3 +1,4 @@
+import { duplicateCanvas, exportCanvasPng, revealCanvas } from "./canvasActions";
 import { copyRealLibraryIntoDev } from "./devVariant";
 import { exportAll, revealDataFolder } from "./exporter";
 import { useApp } from "./store";
@@ -28,12 +29,21 @@ export type CommandId =
   | "theme-dark"
   | "theme-system"
   | "copy-real-into-dev"
+  | "settings"
+  | "new-space"
+  | "duplicate-canvas"
+  | "show-in-finder"
+  | "export-png"
+  | "archive-canvas"
+  | "delete-canvas"
   | `space-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 let saveNow: () => Promise<void> = async () => {};
 export const setSaveNowHandler = (fn: () => Promise<void>) => {
   saveNow = fn;
 };
+/** Write every pending edit (open canvas and library) to disk. */
+export const flushPending = () => saveNow();
 
 // When both the menu accelerator and the key event fire for one press, run it once.
 const lastRun = new Map<string, number>();
@@ -50,6 +60,7 @@ export function runCommand(id: string): void {
 
   const app = useApp.getState();
   if (!app.library) return;
+  const openCanvasId = app.view === "canvas" ? app.library.lastCanvasBySpace[app.library.activeSpaceId] : undefined;
   if (id.startsWith("space-")) return app.selectSpaceByIndex(Number(id.slice(6)) - 1);
   switch (id) {
     case "new-canvas":
@@ -90,6 +101,25 @@ export function runCommand(id: string): void {
     case "save-now":
       void saveNow();
       return;
+    case "settings":
+      return app.setSettings(app.settings ? null : "general");
+    case "new-space":
+      return app.setSpaceEditor({ mode: "new" });
+    case "duplicate-canvas":
+      if (openCanvasId) void duplicateCanvas(openCanvasId);
+      return;
+    case "show-in-finder":
+      if (openCanvasId) void revealCanvas(openCanvasId);
+      return;
+    case "export-png":
+      if (openCanvasId) void exportCanvasPng(openCanvasId);
+      return;
+    case "archive-canvas":
+      if (openCanvasId) app.archiveNode(openCanvasId);
+      return;
+    case "delete-canvas":
+      if (openCanvasId) app.setConfirmDelete(openCanvasId);
+      return;
   }
 }
 
@@ -115,5 +145,7 @@ export function commandForKey(e: KeyboardEvent): CommandId | null {
     return e.code === "ArrowRight" ? "next-space" : "prev-space";
   if (isMac ? e.ctrlKey && e.metaKey && e.code === "KeyG" : e.ctrlKey && e.altKey && e.code === "KeyG")
     return "toggle-grid";
+  if (mod && !e.shiftKey && !e.altKey && e.code === "Comma") return "settings";
+  if (mod && e.altKey && !e.shiftKey && e.code === "KeyR") return "show-in-finder";
   return null;
 }

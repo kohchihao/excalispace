@@ -1,6 +1,7 @@
 import { useApp } from "../lib/store";
 import { archivedRoots, descendantsOf } from "../lib/tree";
 import { CanvasIcon, FolderIcon } from "../components/icons";
+import { EmptyState } from "../components/EmptyState";
 import { relativeTime } from "../lib/time";
 
 /**
@@ -13,7 +14,14 @@ export function ArchiveView() {
   const { restoreNode, setConfirmDelete } = useApp.getState();
   const items = archivedRoots(library.nodes, library.activeSpaceId);
 
-  if (items.length === 0) return <div className="page"><div className="empty">Nothing archived in this space.</div></div>;
+  if (items.length === 0)
+    return (
+      <EmptyState
+        glyph="archive"
+        text="Nothing archived in this space. Archived canvases keep their files and can come back any time."
+        action={{ label: "Back to Canvas", onSelect: () => useApp.getState().setView("canvas") }}
+      />
+    );
 
   return (
     <div className="page">
