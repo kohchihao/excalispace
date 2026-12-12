@@ -1,93 +1,130 @@
 # Excalispace
 
-A Mac app (Tauri 2 + React + TypeScript) for organising Excalidraw canvases into
-Arc-style spaces and folders, stored as local files. The editor is the real
-`@excalidraw/excalidraw` component.
+A Mac app for keeping Excalidraw canvases in Arc-style **spaces** and
+**folders**, stored as plain files on your Mac. The editor is the real
+`@excalidraw/excalidraw` component, so every canvas is a standard
+`.excalidraw` file that also opens on excalidraw.com.
 
-Status: **M1 to M5 built** and checked on Linux (WebKitGTK) in the cloud
-workspace. The Mac-only parts (inset title bar, translucent sidebar, macOS menu
-bar, Keychain) still need a first run on a Mac. See the plan doc for details.
+Built with Tauri 2 (Rust), React 19, TypeScript, Zustand and Excalidraw 0.18.
 
-## Run it on your Mac
+**Status: alpha (0.1.0).** It works day to day, but back up anything you
+can't lose (Canvas › Export All Canvases…). See [Known limits](#known-limits).
 
-Needs Node 20+ and Rust (`rustup`), plus Xcode Command Line Tools.
+- [ARCHITECTURE.md](ARCHITECTURE.md): how the app is put together and why.
+- [FEATURES.md](FEATURES.md): every feature and the files and functions that hold it.
 
-```sh
-npm install          # also copies Excalidraw's fonts into public/fonts for offline use
-npm run app:dev      # opens Excalispace Dev with hot reload (its own data, see below)
-```
+## Install an alpha build
 
-The UI also runs in a plain browser with `npm run dev` (http://localhost:1420);
-there it stores data in localStorage instead of files, and import, export and
-the keychain are off.
+1. Open [Releases](https://github.com/kohchihao/excalispace/releases) and
+   download the `.dmg` for your Mac:
+   - `Excalispace_<version>_aarch64.dmg` for Apple silicon (M1 and later)
+   - `Excalispace_<version>_x64.dmg` for Intel
+2. Open the `.dmg` and drag **Excalispace** into **Applications**.
 
-## Dev and release: keeping your real drawings safe
+The builds are ad-hoc signed but **not notarised** by Apple, so macOS stops
+the app the first time:
 
-There are two variants of the app, and they never share data:
+1. Open the app once. macOS says it can't check it. Click **Done**.
+2. Open **System Settings › Privacy & Security**, scroll down and click
+   **Open Anyway** next to Excalispace.
 
-| | Excalispace (release) | Excalispace Dev |
-| --- | --- | --- |
-| How you get it | `npm run app:build` | `npm run app:dev` (hot reload) or `npm run app:build:dev` |
-| Data folder | `~/Library/Application Support/Excalispace` | `~/Library/Application Support/Excalispace Dev` |
-| Bundle id | `app.excalispace.desktop` | `app.excalispace.desktop.dev` |
-| Excalidraw+ key | its own Keychain entry | its own Keychain entry |
-| Looks like | normal | red **DEV** badge in the sidebar, "Excalispace Dev" name |
-
-So you can keep the installed app open for real work while developing. Any
-debug build counts as Dev too, so a plain `npm run tauri dev` also stays away
-from your real data (it just keeps the release name and bundle id).
-
-**Testing with real drawings:** in Excalispace Dev, choose **Canvas › Copy Real
-Library into Dev…**. It copies your real library over the Dev one after asking.
-It only reads the real folder, never writes to it. The Dev data you had before is
-kept in `Excalispace Dev (before copy)` (one copy, replaced each time). The item
-doesn't exist in the release app.
-
-The rule lives in `src-tauri/src/variant.rs`: only an optimised build with
-exactly the release bundle id is Release; everything else is Dev.
-
-## Build the app for yourself
+If macOS says the app "is damaged", clear the download quarantine flag and open
+it again:
 
 ```sh
-npm run app:build        # same as: npm run tauri build -- --bundles app
+xattr -dr com.apple.quarantine /Applications/Excalispace.app
 ```
 
-The app lands in `src-tauri/target/release/bundle/macos/Excalispace.app`. Drag it
-into `/Applications`.
+A Mac managed by an employer (MDM such as Jamf or Kandji) may block apps that
+aren't notarised, and **Open Anyway** may not show. Only IT can allow it there.
 
-It isn't signed or notarised, so the first time macOS may say it "can't be
-opened" or "is damaged". It was built on your own Mac, so that's only the
-quarantine flag. Either right-click the app and choose Open, or run:
+There is no auto-update. A new build means downloading the new `.dmg` and
+replacing the app. Your drawings stay where they are (see
+[Where your data lives](#where-your-data-lives)).
 
-```sh
-xattr -cr /Applications/Excalispace.app
-```
+## What it does
 
-A universal build (Apple silicon and Intel) needs both Rust targets:
-`rustup target add aarch64-apple-darwin x86_64-apple-darwin`, then
-`npm run tauri build -- --target universal-apple-darwin --bundles app`.
+- **Spaces:** each has a name, colour and icon. The window takes a tint of the
+  active space's colour. Space chips sit in one scrolling row at the bottom of
+  the sidebar. Switch with ⌃1–⌃9, ⌥⌘← / ⌥⌘→, or a two-finger swipe on the sidebar.
+- **Folders and canvases:** a tree per space. Drag to reorder, drop on a folder
+  to move inside it, drop on a space chip to move to that space. Double-click to
+  rename. Pin canvases to show them as tiles at the top of the sidebar.
+- **Right-click menus** are real macOS menus: Open, Open in Focus Mode, Rename,
+  Duplicate, Pin, Move to…, Move to Space ›, Show in Finder, Export as PNG…,
+  Move to Archive, Delete…. Spaces have Edit Space…, Rename, Move Left/Right
+  and Delete Space….
+- **New canvases** go into the folder you last clicked (or the open canvas's
+  folder), at the top. Click the empty area under the tree to target the space's
+  top level. New folders also go first.
+- **The editor:** one Excalidraw editor per canvas, with its own undo history.
+  Saving is automatic. While edits wait to be written, the close button shows a
+  dot. Each canvas reopens where you left the view. The editor's Library is
+  shared by all canvases.
+- **All canvases** (⌃⌘G): a grid of previews for this space or all spaces,
+  sorted by Recent or Name.
+- **Archive:** hides canvases or folders without deleting the files. Restore
+  puts them back, or at the top level if their folder is gone.
+- **Delete** asks first in a centred card. For canvases and folders it offers
+  Move to Archive as the default. Deleting the open canvas shows the space's
+  canvas grid.
+- **Search:** the sidebar search matches canvas names, then words inside
+  drawings (text and frame names), in this space or all spaces.
+- **Go to (⌘O):** jump to any canvas, folder or space, or to words inside a
+  drawing. ⌘↩ makes a new canvas named after what you typed. ⌥↩ shows the
+  result in the sidebar. ⇧⌘M opens the same bar to pick where to move a canvas.
+- **Focus mode** (⇧⌘F) hides the app chrome and Excalidraw's panels. The
+  sidebar and header slide in and out; with Reduce motion they switch at once.
+- **Import** from a folder of `.excalidraw` files or from Excalidraw+ (see
+  [Moving off Excalidraw+](#moving-off-excalidraw)).
+- **Export:** Export All Canvases… copies every canvas into a dated folder as
+  `Space / Folder / Canvas.excalidraw`. Export as PNG… saves one canvas.
+- **Settings** (⌘,): General (library location, backups, Excalidraw+ key) and
+  Appearance (Light, Dark or Auto; window tint; dark canvas in dark mode).
+  View › Theme also switches Light, Dark and Match System.
+- **Welcome** window on the first launch, with a shortcut to Import.
+- **Native Mac window:** translucent sidebar, traffic lights on the same row as
+  the sidebar button and the breadcrumbs, window size and place remembered.
+
+## Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘N (or ⌘T) | New canvas |
+| ⇧⌘N | New folder |
+| ⌘O | Go to any canvas, folder or space, or words in a drawing |
+| ⇧⌘M | Move the open canvas to another folder or space |
+| ⌃⌘G | All canvases |
+| ⌃1 … ⌃9 | Space 1–9 |
+| ⌥⌘← / ⌥⌘→ | Previous / next space (or two-finger swipe on the sidebar) |
+| ⌃Tab / ⌃⇧Tab | Next / previous canvas in the space |
+| ⌃⌘S | Show or hide the sidebar |
+| ⇧⌘F | Focus mode |
+| ⌥⌘R | Show the open canvas in Finder |
+| ⌘S | Save now (saving is automatic) |
+| ⌘, | Settings |
+
+Duplicate Canvas, Export Canvas as PNG…, Archive Canvas and Delete Canvas… are
+in the Canvas menu without shortcuts, because ⌘D and ⌘⌫ belong to the drawing.
 
 ## Moving off Excalidraw+
 
-Canvas menu, **Import…** (or the Import row in the sidebar):
+Canvas › Import… (or **Import…** on an empty space, or **Import from Excalidraw+…** on the Welcome window):
 
 - **From Excalidraw+:** paste an API key from your Excalidraw+ workspace
-  settings. The key is kept in the macOS Keychain and only sent to
+  settings. The key is kept in the macOS Keychain and is only sent to
   api.excalidraw.com. Each collection becomes a folder, or tick "Make each
   collection its own space". Scenes you already imported are skipped, so you
-  can run it again later to pick up new ones.
+  can run it again later to pick up new ones. Remove the key in Settings › General.
 - **From files:** pick a folder of `.excalidraw` files (subfolders become
   folders) or pick files. Files are copied, not moved.
 
-The Excalidraw+ importer follows the public API docs
-(https://plus.excalidraw.com/docs/api) and was tested against a stand-in server,
-not a real workspace. If something looks off on the first real run, the
-preview step shows what will be created before anything is written.
+A preview step shows what will be created before anything is written. You can
+stop an import partway; what was written so far stays consistent.
 
 ## Where your data lives
 
-Canvas menu, **Show Data Folder** opens it in Finder. Excalispace Dev uses
-`Excalispace Dev/` instead, with the same layout.
+Settings › General › Show in Finder (or Canvas › Show Data Folder) opens it.
 
 ```
 ~/Library/Application Support/Excalispace/
@@ -97,99 +134,75 @@ Canvas menu, **Show Data Folder** opens it in Finder. Excalispace Dev uses
   library.excalidrawlib          the editor's Library, shared by all canvases
   backups/library.prev.json      library.json as it was before the last save
   backups/library-<date>.json    one copy a day, the newest 10 kept
+  window-state.json              window size and place
 ```
 
-Scene files open in excalidraw.com as-is. A canvas you never drew on has no file yet.
+A canvas you never drew on has no scene file yet. The theme and Appearance
+switches are kept in the web view's local storage, not in this folder.
 
-Canvas menu, **Export All Canvases…** copies every canvas into a new dated
-folder, laid out as `Space / Folder / Canvas.excalidraw` (archived ones under
-`Space / Archive`).
+## Develop
 
-## Shortcuts
+Needs Node 20+ (CI uses 22), Rust (`rustup`) and the Xcode Command Line Tools.
 
-| Shortcut | Action |
-| --- | --- |
-| ⌘N (or ⌘T) | New canvas, at the top of the folder in focus (File › New Canvas) |
-| ⇧⌘N | New folder |
-| ⌘O | Jump to any canvas, folder or space; also finds words written inside drawings |
-| ⇧⌘M | Move the open canvas to another folder or space |
-| ⌃⌘G | All canvases grid |
-| ⌃1 … ⌃9 | Switch to space 1–9 |
-| ⌥⌘← / ⌥⌘→ | Previous / next space (or swipe left/right with two fingers on the sidebar) |
-| ⌃Tab / ⌃⇧Tab | Next / previous canvas in the space |
-| ⌃⌘S | Show / hide sidebar |
-| ⇧⌘F | Focus mode (hides app chrome and Excalidraw's panels) |
-| ⌘S | Save now (saving is automatic anyway) |
+```sh
+npm install          # also copies Excalidraw's fonts into public/fonts (gitignored)
+npm run app:dev      # Excalispace Dev with hot reload, separate data (see below)
+npm test             # TypeScript tests (Vitest)
+cd src-tauri && cargo test   # Rust tests (run `npm run build` once first)
+```
 
-Hiding the sidebar and focus mode slide the sidebar and header in and out
-(about 200ms) instead of snapping. With Reduce motion turned on in macOS
-settings they switch at once.
+The UI also runs in a plain browser with `npm run dev` (http://localhost:1420).
+There it keeps data in localStorage, and import, export and the Keychain are off.
 
-On macOS the traffic lights, the sidebar button and the breadcrumbs share one
-row across the top (the sidebar's top row too). The sidebar button sits right
-after the green button, and stays in that spot whether the sidebar is open or closed
-(in full screen it moves to the corner). The app measures where macOS put the
-buttons, so it follows their size on any macOS version. To nudge it, change
-`TOGGLE_GAP`, `TOGGLE_SIZE` or `AFTER_TOGGLE` in `src/lib/windowChrome.ts`, or
-the buttons' own spot with `trafficLightPosition` (x 16, y 28) in
-`src-tauri/tauri.macos.conf.json`.
+### Dev and release never share data
 
-**View › Theme** switches between Light, Dark and Match System (the default,
-which follows your Mac's appearance). The choice applies to the sidebar, the
-title bar and every canvas, and is remembered between launches. Excalidraw's
-own theme toggle is hidden so the two never disagree.
+| | Excalispace (release) | Excalispace Dev |
+| --- | --- | --- |
+| How you get it | `npm run app:build`, or a GitHub release | `npm run app:dev` or `npm run app:build:dev` |
+| Data folder | `~/Library/Application Support/Excalispace` | `~/Library/Application Support/Excalispace Dev` |
+| Bundle id | `app.excalispace.desktop` | `app.excalispace.desktop.dev` |
+| Excalidraw+ key | its own Keychain entry | its own Keychain entry |
+| Looks like | normal | red **DEV** badge, Dev icon, "Excalispace Dev" name |
 
-**Where new canvases go:** into the folder you last clicked (it gets a coloured
-edge), or, if you haven't clicked one, the folder of the canvas you have open.
-Click the empty space under the tree to send them to the space's top level.
-The folder opens if it was closed, and the new canvas starts with its name
-ready to type. New canvases go at the top of their folder, under any
-subfolders, and new folders go at the top of the subfolders. Imported canvases
-and folders are added at the end, in the order of the source.
+Only an optimised build with exactly the release bundle id is Release; any
+debug build counts as Dev (`src-tauri/src/variant.rs`). To test with real
+drawings, use **Canvas › Copy Real Library into Dev…** in the Dev app. It only
+reads the real folder. The Dev data from before is kept in
+`Excalispace Dev (before copy)`.
 
-Drag canvases and folders in the sidebar to reorder them, drop on a folder to
-move inside it, or drop on a space chip to move to that space. Double-click to
-rename. Right-click for pin, rename, move to, archive and delete. Right-click a
-space chip to rename it, change its colour (ten colours; it tints the chip, the
-sidebar and the space's dot in ⌘O) or delete it. Deleting a canvas, folder or space asks first in a dialog in the
-middle of the window; for canvases and folders it also offers Archive instead,
-which keeps the files. Cancel has focus, so Return only deletes once you Tab to
-Delete. Archived canvases are in the Archive row at
-the bottom of the sidebar.
+### Build the app yourself
 
-The space chips sit in one row at the bottom of the sidebar. When there are more
-than fit, the row scrolls sideways (trackpad, or the mouse wheel over the row),
-faded edges show there are more, the **+** stays pinned at the end, and the
-active space's chip scrolls into view when you switch. Over the chip row the
-two-finger swipe scrolls the row; anywhere else in the sidebar it still switches
-spaces.
+```sh
+npm run app:build    # src-tauri/target/release/bundle/macos/Excalispace.app
+```
 
-The sidebar search matches canvas names first, then words inside drawings
-(text and frame names) across all spaces.
+For both Apple silicon and Intel in one app:
+`rustup target add aarch64-apple-darwin x86_64-apple-darwin`, then
+`npm run tauri build -- --target universal-apple-darwin --bundles app`.
 
-## Code map (suggested review order)
+### Publish a release
 
-1. `src/lib/types.ts` — the data model.
-2. `src-tauri/src/storage.rs` — file commands, atomic writes, id validation, daily backups.
-3. `src/lib/storage.ts` — the `StorageAdapter` the UI talks to (Tauri or browser). A sync backend would be another adapter.
-4. `src/lib/tree.ts`, `src/lib/store.ts` — tree helpers (placement, drop targets, fuzzy match) and the Zustand store.
-5. `src/components/CanvasView.tsx`, `src/lib/scene.ts`, `src/lib/thumbnails.ts` — Excalidraw bound to one canvas, scene repair, previews.
-6. `src/components/Sidebar.tsx`, `Tree.tsx`, `Header.tsx`, `src/lib/drag.ts`, `src/lib/swipe.ts` — the Arc-style chrome.
-7. `src/views/` — All canvases grid, Archive, jump bar, Import dialog.
-8. `src/lib/importPlan.ts`, `src/lib/importer.ts`, `src-tauri/src/import.rs` — import planning, folder scan, Excalidraw+ API client, Keychain.
-9. `src-tauri/src/search.rs`, `src/lib/search.ts` — search inside drawings.
-10. `src/lib/exportPlan.ts`, `src/lib/exporter.ts`, `src-tauri/src/export.rs` — Export all and Show data folder.
-11. `src/lib/commands.ts`, `src-tauri/src/menu.rs` — shortcuts and the native menu (same command ids).
-12. `src/lib/theme.ts`, `src-tauri/src/theme.rs` — View › Theme choice, saved in the web view, mirrored in the menu ticks and window appearance.
-13. `src/lib/spaces.ts`, `src/components/ColorPicker.tsx` — space colour changes and the palette.
-14. `src-tauri/src/variant.rs`, `src/lib/devVariant.ts` — Release vs Dev data folders and Copy Real Library into Dev.
-15. `src/lib/layout.ts`, "Layout animation" in `src/styles.css` — sidebar and header slide in and out; the editor re-measures when they stop.
-16. `src/lib/windowChrome.ts`, `src-tauri/src/window_chrome.rs` — macOS sidebar button lined up with the measured traffic lights.
-17. `src/components/ConfirmDialog.tsx`, `src/components/DeleteConfirm.tsx`, `src/lib/deleteCopy.ts` — the centred delete confirmation and its wording.
+`.github/workflows/release.yml` builds the release app on GitHub's Mac runners:
 
-Tests: `npm test` (TypeScript) and `cargo test` in `src-tauri` (Rust).
+- **Every push** to any branch builds and tests both Macs and keeps the two
+  `.dmg` files as run artifacts for a week. No release.
+- **Actions › Release › Run workflow**, with a tag such as `v0.1.0-alpha.2`,
+  tags the chosen branch's latest commit and publishes a GitHub release with
+  both `.dmg` files. Pushing a `v*` tag does the same.
 
-## Later
+Tags with a `-` (alpha, beta) become pre-releases. The release text comes from
+`.github/release-notes.md`. The version inside the app comes from
+`src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`; bump all
+three together.
 
-- Sync: the `StorageAdapter` seam is where a Convex (or other) backend would go. Not built.
-- Signing and notarising, if the app is ever shared beyond your own Mac.
+## Known limits
+
+- Not notarised, so macOS asks once before opening it, and managed Macs may block it.
+- The Excalidraw+ importer follows the public API docs
+  (https://plus.excalidraw.com/docs/api) and was tested against a stand-in
+  server, not a real Excalidraw+ workspace.
+- No sync between Macs. The `StorageAdapter` in `src/lib/storage.ts` is where
+  a sync backend would go.
+- No auto-update.
+- Screenshots in `docs/screenshots/` were taken on Linux during earlier
+  milestones and show the older look, not the current Mac look.
