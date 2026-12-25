@@ -1,10 +1,13 @@
-import { generateKeyBetween } from "fractional-indexing";
+import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import type { Id, LibraryNode } from "./types";
 
-const byOrder = (a: { order: string }, b: { order: string }) =>
-  a.order < b.order ? -1 : a.order > b.order ? 1 : 0;
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-export function sortByOrder<T extends { order: string }>(items: T[]): T[] {
+/** Two Macs can give two items the same key while apart; ids then decide, the same way on both. */
+const byOrder = (a: { id: string; order: string }, b: { id: string; order: string }) =>
+  compare(a.order, b.order) || compare(a.id, b.id);
+
+export function sortByOrder<T extends { id: string; order: string }>(items: T[]): T[] {
   return [...items].sort(byOrder);
 }
 
@@ -15,14 +18,35 @@ export function childrenOf(nodes: LibraryNode[], spaceId: Id, parentId: Id | nul
   ).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "folder" ? -1 : 1));
 }
 
+/**
+ * Order keys for one new item at `index` among sorted `siblings`. Siblings
+ * after it that share the key before it (two Macs picked the same one while
+ * apart) leave no room, so they get new keys too, listed in `moved`.
+ */
+function makeRoom(siblings: { id: string; order: string }[], index: number): { order: string; moved: Map<Id, string> } {
+  const before = siblings[index - 1]?.order ?? null;
+  const rest = siblings.slice(index);
+  const next = rest.findIndex((s) => before === null || s.order > before);
+  const tied = rest.slice(0, next < 0 ? rest.length : next);
+  const keys = generateNKeysBetween(before, next < 0 ? null : rest[next].order, tied.length + 1);
+  return { order: keys[0], moved: new Map(tied.map((s, i) => [s.id, keys[i + 1]])) };
+}
+
+/** An order key at `index` among sorted `siblings`; lands after any that share the key before it. */
+function orderAt(siblings: { id: string; order: string }[], index: number): string {
+  const before = siblings[index - 1]?.order ?? null;
+  const after = siblings.slice(index).find((s) => before === null || s.order > before);
+  return generateKeyBetween(before, after?.order ?? null);
+}
+
 /** Order key that places a new item after its last sibling. */
-export function orderAfterLast(siblings: { order: string }[]): string {
+export function orderAfterLast(siblings: { id: string; order: string }[]): string {
   const last = sortByOrder(siblings).at(-1);
   return generateKeyBetween(last?.order ?? null, null);
 }
 
 /** Order key that places a new item before its first sibling (newest on top). */
-export function orderBeforeFirst(siblings: { order: string }[]): string {
+export function orderBeforeFirst(siblings: { id: string; order: string }[]): string {
   const first = sortByOrder(siblings)[0];
   return generateKeyBetween(null, first?.order ?? null);
 }
@@ -149,13 +173,14 @@ export function placeNode(nodes: LibraryNode[], id: Id, target: DropTarget): Lib
       if (before && before.kind !== node.kind) index = node.kind === "canvas" ? 0 : siblings.length;
     }
   }
-  const order = generateKeyBetween(siblings[index - 1]?.order ?? null, siblings[index]?.order ?? null);
+  const { order, moved } = makeRoom(siblings, index);
 
   const moving = new Set(descendantsOf(nodes, id).map((n) => n.id));
   const now = Date.now();
   return nodes.map((n) => {
     if (n.id === id) return { ...n, spaceId: target.spaceId, parentId: target.parentId, order, updatedAt: now };
     if (moving.has(n.id) && n.spaceId !== target.spaceId) return { ...n, spaceId: target.spaceId };
+    if (moved.has(n.id)) return { ...n, order: moved.get(n.id)! };
     return n;
   });
 }
@@ -244,7 +269,7 @@ export function orderAfter(nodes: LibraryNode[], id: Id): string {
   if (!node) return generateKeyBetween(null, null);
   const siblings = childrenOf(nodes, node.spaceId, node.parentId).filter((n) => n.kind === node.kind);
   const at = siblings.findIndex((n) => n.id === id);
-  return generateKeyBetween(node.order, siblings[at + 1]?.order ?? null);
+  return orderAt(siblings, at + 1);
 }
 
 /** "Plan" → "Plan copy", then "Plan copy 2", … skipping names already taken. */
@@ -255,8 +280,11 @@ export function copyName(name: string, taken: Iterable<string>): string {
   for (let i = 2; ; i++) if (!used.has(`${base} ${i}`)) return `${base} ${i}`;
 }
 
-/** New order key moving one item a step left (-1) or right (1) in its list, or null at the end. */
-export function stepOrder<T extends { id: string; order: string }>(items: T[], id: string, direction: 1 | -1): string | null {
+/**
+ * New order keys that move one item a step left (-1) or right (1) in its list,
+ * or null at the end. Neighbours that shared a key may get new ones too.
+ */
+export function stepOrder<T extends { id: string; order: string }>(items: T[], id: string, direction: 1 | -1): Map<Id, string> | null {
   const list = sortByOrder(items);
   const at = list.findIndex((x) => x.id === id);
   if (at < 0) return null;
@@ -264,5 +292,6 @@ export function stepOrder<T extends { id: string; order: string }>(items: T[], i
   const target = at + direction;
   if (target < 0 || target >= list.length) return null;
   // Slot between others[target - 1] and others[target].
-  return generateKeyBetween(others[target - 1]?.order ?? null, others[target]?.order ?? null);
+  const { order, moved } = makeRoom(others, target);
+  return moved.set(id, order);
 }

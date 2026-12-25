@@ -114,6 +114,9 @@ pub fn copy_library(src: &Path, dev: &Path) -> Result<CopyResult, String> {
     } else {
         None
     };
+    // The copy is not a second Mac on the real library's sync folder.
+    let _ = fs::remove_file(staging.join("sync.json"));
+    let _ = fs::remove_dir_all(staging.join("sync-trash"));
     fs::rename(&staging, dev).map_err(|e| format!("moving the copy into place: {e}"))?;
 
     let canvases = fs::read_dir(dev.join("scenes"))
@@ -147,6 +150,7 @@ pub fn copy_release_into_dev(app: AppHandle) -> Result<CopyResult, String> {
     if of(&app) != Variant::Dev {
         return Err("Copying into Dev only works in Excalispace Dev".into());
     }
+    crate::sync::detach(&app);
     copy_library(&folder_for(&app, Variant::Release)?, &folder_for(&app, Variant::Dev)?)
 }
 
@@ -196,12 +200,14 @@ mod tests {
         write(&real.join("library.json"), "{\"real\":true}");
         write(&real.join("scenes/a.excalidraw"), "a");
         write(&real.join("scenes/b.excalidraw"), "b");
+        write(&real.join("sync.json"), "{}");
         write(&dev.join("library.json"), "{\"dev\":true}");
         let before = listing(&real);
 
         let result = copy_library(&real, &dev).unwrap();
         assert_eq!(result.canvases, 2);
         assert_eq!(fs::read_to_string(dev.join("library.json")).unwrap(), "{\"real\":true}");
+        assert!(!dev.join("sync.json").exists(), "Dev must not join the real sync folder");
         let previous = base.join("Excalispace Dev (before copy)");
         assert_eq!(result.previous.as_deref(), Some(previous.display().to_string().as_str()));
         assert_eq!(fs::read_to_string(previous.join("library.json")).unwrap(), "{\"dev\":true}");

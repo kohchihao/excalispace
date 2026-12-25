@@ -51,3 +51,14 @@ export function exportPlan(library: Library): ExportEntry[] {
   }
   return entries;
 }
+
+/** What Export All Canvases did. `missing`: drawings that sync hasn't brought to this Mac yet, from `place`. */
+export function exportSummary(result: { exported: number; empty: number }, missing: number, place: string): string {
+  const count = (n: number, what: string, plural: string) => `${n} ${n === 1 ? what : plural}`;
+  const exported = `Exported ${count(result.exported, "canvas", "canvases")}`;
+  const empty = Math.max(0, result.empty - missing);
+  const leftOut = empty > 0 ? ` (${count(empty, "empty canvas", "empty canvases")} left out)` : "";
+  if (missing === 0) return `${exported}${leftOut}.`;
+  const isAre = missing === 1 ? "is" : "are";
+  return `${exported}${leftOut}. ${count(missing, "drawing", "drawings")} ${isAre} still on the way from ${place} and not in this export.`;
+}

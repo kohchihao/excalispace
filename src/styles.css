@@ -1488,6 +1488,14 @@ html.vibrant .app.focus {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.group-sub.error {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.settings-note {
+  margin: 0 2px;
+  line-height: 1.45;
+}
 .theme-cards {
   display: flex;
   gap: 14px;

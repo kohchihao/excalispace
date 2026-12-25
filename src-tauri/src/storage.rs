@@ -8,6 +8,8 @@
 //!   Excalispace/library.excalidrawlib   the editor's Library, shared by all canvases
 //!   Excalispace/backups/library.prev.json  the library as it was before the last save
 //!   Excalispace/backups/library-<date>.json  one copy a day, newest 10 kept
+//!   Excalispace/sync.json               only with sync on: see sync/state.rs
+//!   Excalispace/sync-trash/             drawings another Mac deleted, kept 30 days
 //!
 //! Every write goes to a temp file first and is then renamed over the target,
 //! so a crash mid-write never leaves a truncated file. The web view has no
@@ -34,7 +36,7 @@ pub(crate) fn root(app: &AppHandle) -> CmdResult<PathBuf> {
 
 /// Canvas ids come from the web view; only allow short url-safe ids so a
 /// crafted id can't point outside the scenes folder.
-fn check_id(id: &str) -> CmdResult<()> {
+pub(crate) fn check_id(id: &str) -> CmdResult<()> {
     let ok = !id.is_empty()
         && id.len() <= 64
         && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
@@ -53,6 +55,13 @@ pub(crate) fn scene_path(app: &AppHandle, id: &str) -> CmdResult<PathBuf> {
 fn thumb_path(app: &AppHandle, id: &str) -> CmdResult<PathBuf> {
     check_id(id)?;
     Ok(root(app)?.join("thumbnails").join(format!("{id}.png")))
+}
+
+/// Held while library files are written, and while sync reads or replaces
+/// them, so neither sees the other halfway.
+pub(crate) fn lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -96,6 +105,7 @@ pub fn save_library(app: AppHandle, json: String) -> CmdResult<()> {
     // Refuse to write something that isn't JSON; a bad write would lose the whole library.
     serde_json::from_str::<serde_json::Value>(&json).map_err(|e| format!("library is not valid JSON: {e}"))?;
     let dir = root(&app)?;
+    let _guard = lock();
     let path = dir.join("library.json");
     if path.exists() {
         // Keep the previous version, so one bad save can be undone by hand,
@@ -110,7 +120,7 @@ pub fn save_library(app: AppHandle, json: String) -> CmdResult<()> {
 const BACKUP_DAYS: usize = 10;
 
 /// Today's date (UTC) as YYYY-MM-DD.
-fn today() -> String {
+pub(crate) fn today() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -163,12 +173,15 @@ pub fn load_scene(app: AppHandle, id: String) -> CmdResult<Option<String>> {
 #[tauri::command]
 pub fn save_scene(app: AppHandle, id: String, json: String) -> CmdResult<()> {
     serde_json::from_str::<serde_json::Value>(&json).map_err(|e| format!("scene is not valid JSON: {e}"))?;
-    write_atomic(&scene_path(&app, &id)?, &json)
+    let path = scene_path(&app, &id)?;
+    let _guard = lock();
+    write_atomic(&path, &json)
 }
 
 /// Remove a canvas's scene file and its preview.
 #[tauri::command]
 pub fn delete_scene(app: AppHandle, id: String) -> CmdResult<()> {
+    let _guard = lock();
     remove_if_present(&scene_path(&app, &id)?)?;
     remove_if_present(&thumb_path(&app, &id)?)
 }
@@ -217,7 +230,9 @@ pub fn load_library_items(app: AppHandle) -> CmdResult<Option<String>> {
 #[tauri::command]
 pub fn save_library_items(app: AppHandle, json: String) -> CmdResult<()> {
     serde_json::from_str::<serde_json::Value>(&json).map_err(|e| format!("library items are not valid JSON: {e}"))?;
-    write_atomic(&root(&app)?.join("library.excalidrawlib"), &json)
+    let path = root(&app)?.join("library.excalidrawlib");
+    let _guard = lock();
+    write_atomic(&path, &json)
 }
 
 #[cfg(test)]

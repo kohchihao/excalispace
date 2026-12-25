@@ -1,5 +1,6 @@
 import { duplicateCanvas, exportCanvasPng, revealCanvas } from "./canvasActions";
 import { copyRealLibraryIntoDev } from "./devVariant";
+import { quitApp } from "./quit";
 import { exportAll, revealDataFolder } from "./exporter";
 import { useApp } from "./store";
 import { themeChoiceForCommand, useThemeChoice } from "./theme";
@@ -31,6 +32,7 @@ export type CommandId =
   | "copy-real-into-dev"
   | "settings"
   | "new-space"
+  | "quit"
   | "duplicate-canvas"
   | "show-in-finder"
   | "export-png"
@@ -57,6 +59,8 @@ export function runCommand(id: string): void {
   // Theme works even before the library has loaded.
   const themeChoice = themeChoiceForCommand(id);
   if (themeChoice) return useThemeChoice.getState().setChoice(themeChoice);
+
+  if (id === "quit") return void quitApp(saveNow);
 
   const app = useApp.getState();
   if (!app.library) return;

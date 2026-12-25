@@ -5,10 +5,12 @@ import { Icon, type IconName } from "../components/icons";
 import { revealDataFolder } from "../lib/exporter";
 import { usePrefs } from "../lib/prefs";
 import { useApp, type SettingsPane } from "../lib/store";
+import { SyncSettings } from "./SyncSettings";
 import { useThemeChoice, type ThemeChoice } from "../lib/theme";
 
 const PANES: { id: SettingsPane; label: string; icon: IconName }[] = [
   { id: "general", label: "General", icon: "gear" },
+  { id: "sync", label: "Sync", icon: "cloud" },
   { id: "appearance", label: "Appearance", icon: "paint" },
 ];
 
@@ -47,7 +49,7 @@ export function Settings() {
         </nav>
         <div className="settings-body">
           <h2>{PANES.find((p) => p.id === pane)!.label}</h2>
-          {pane === "general" ? <General /> : <Appearance />}
+          {pane === "general" ? <General /> : pane === "sync" ? <SyncSettings /> : <Appearance />}
           <div className="dialog-actions">
             <button className="btn primary" onClick={() => setSettings(null)}>
               Done

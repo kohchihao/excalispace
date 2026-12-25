@@ -157,9 +157,9 @@ describe("duplicate and reorder helpers", () => {
   });
   it("steps an item left and right", () => {
     const items = [{ id: "x", order: "a0" }, { id: "y", order: "a1" }, { id: "z", order: "a2" }];
-    const left = stepOrder(items, "y", -1)!;
+    const left = stepOrder(items, "y", -1)!.get("y")!;
     expect(left < "a0").toBe(true);
-    const right = stepOrder(items, "y", 1)!;
+    const right = stepOrder(items, "y", 1)!.get("y")!;
     expect(right > "a2").toBe(true);
     expect(stepOrder(items, "x", -1)).toBeNull();
     expect(stepOrder(items, "z", 1)).toBeNull();
@@ -181,5 +181,35 @@ describe("deletesOpenCanvas", () => {
   it("is false for another canvas, or when no canvas is open", () => {
     expect(deletesOpenCanvas(nodes, "c1", "c2")).toBe(false);
     expect(deletesOpenCanvas(nodes, undefined, "c2")).toBe(false);
+  });
+});
+
+describe("equal order keys (two Macs added items while apart)", () => {
+  const tied = [
+    node("a", "canvas", null, "a0"),
+    node("b", "canvas", null, "a0"),
+    node("c", "canvas", null, "a0"),
+    node("d", "canvas", null, "a1"),
+    node("e", "canvas", null, "a2"),
+  ];
+  it("sort by id", () => {
+    expect(names([tied[2], tied[1], tied[0]], null)).toEqual(["a", "b", "c"]);
+  });
+  it("make room for an item dropped between them", () => {
+    const out = placeNode(tied, "e", { spaceId: "s1", parentId: null, beforeId: "b" });
+    expect(names(out, null)).toEqual(["a", "e", "b", "c", "d"]);
+  });
+  it("let an item step in between them, and past them", () => {
+    const step = (id: string, by: 1 | -1) => {
+      const orders = stepOrder(tied, id, by)!;
+      return names(tied.map((n) => ({ ...n, order: orders.get(n.id) ?? n.order })), null);
+    };
+    expect(step("d", -1)).toEqual(["a", "b", "d", "c", "e"]);
+    expect(step("c", -1)).toEqual(["a", "c", "b", "d", "e"]);
+    expect(step("a", 1)).toEqual(["b", "a", "c", "d", "e"]);
+  });
+  it("don't break duplicating", () => {
+    const copy = node("copy", "canvas", null, orderAfter(tied, "a"));
+    expect(names([...tied, copy], null)).toEqual(["a", "b", "c", "copy", "d", "e"]);
   });
 });

@@ -29,6 +29,7 @@ xattr -dr com.apple.quarantine /Applications/Excalispace.app
 - The real Excalidraw editor, one undo history per canvas, saved automatically.
 - ⌘O to jump to any canvas or find words inside drawings.
 - Import from a folder of `.excalidraw` files or from Excalidraw+ (with an API key).
+- Sync between your Macs through iCloud Drive or another shared folder (Settings › Sync, on each Mac).
 - Export all canvases as plain `.excalidraw` files; daily backups of the library list.
 - Light, Dark or Match System; native menus and Settings (⌘,).
 
@@ -37,5 +38,6 @@ Your drawings live in `~/Library/Application Support/Excalispace/`. Each canvas 
 ## Known limits
 
 - Alpha: back up anything you can't lose (Canvas › Export All Canvases…).
+- Sync is new. The library is backed up before the first sync, and every Mac should run this version or later.
 - The Excalidraw+ importer was tested against a stand-in server, not a real workspace. The preview step shows what will be created before anything is written.
 - No auto-update. Download the next build from Releases when there is one.
