@@ -173,7 +173,9 @@ A sync backend would be a third adapter.
 6. `documentEdited.ts` mirrors `saveState` into the macOS close button's dot.
 
 Pending saves are flushed on canvas switch (unmount), on ⌘S, before Export or
-Copy into Dev, and in `onCloseRequested`.
+Copy into Dev, and in `onCloseRequested`. After that flush Tauri closes the
+window by calling `destroy()` from the web view, so the capability file must
+allow `core:window:allow-destroy`; without it the close button does nothing.
 
 ### Menus and shortcuts
 
