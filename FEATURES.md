@@ -261,6 +261,7 @@ Test: Rust `variant.rs` tests.
 | Vite config (port 1420) | `vite.config.ts` |
 | Web view permissions (no file system) | `src-tauri/capabilities/default.json` |
 | macOS builds, branch check builds, GitHub releases | `.github/workflows/release.yml` |
+| Release built on your own Mac, generated notes | `scripts/release.mjs`, `scripts/release-lib.mjs` |
 | Release page text | `.github/release-notes.md` |
 | Version number | `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` |
 

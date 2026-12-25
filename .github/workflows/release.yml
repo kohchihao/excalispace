@@ -5,6 +5,9 @@
 # - Actions › Release › Run workflow, with a tag such as v0.1.0-alpha.2:
 #   tags the chosen branch's latest commit and publishes a GitHub release.
 # - Pushing a v* tag does the same for the tagged commit.
+# - `npm run release` (scripts/release.mjs) builds on your own Mac instead.
+#   Publishing makes the tag, which starts this workflow; it sees the release is
+#   already out with its .dmg files and skips the build.
 #
 # Tags with a "-" (v0.1.0-alpha.1, v0.2.0-beta.1) become pre-releases. Builds
 # are ad-hoc signed, not notarised; README.md › "Install an alpha build" says
@@ -54,6 +57,10 @@ jobs:
             // Reuse a release made earlier for this tag (a re-run, or one made in the web UI).
             const existing = (await github.paginate(github.rest.repos.listReleases, { owner, repo }))
               .find((r) => r.tag_name === tag);
+            if (existing && context.eventName === "push" && !existing.draft && existing.assets.some((a) => a.name.endsWith(".dmg"))) {
+              core.notice(`${tag} is already published with its .dmg files; nothing to build`);
+              return "skip";
+            }
             if (existing) return String(existing.id);
             const fs = require("fs");
             const notes = fs.existsSync(".github/release-notes.md") ? fs.readFileSync(".github/release-notes.md", "utf8") : "";
@@ -72,6 +79,7 @@ jobs:
 
   build-macos:
     needs: create-release
+    if: needs.create-release.outputs.release_id != 'skip'
     strategy:
       fail-fast: false
       matrix:
@@ -129,7 +137,7 @@ jobs:
 
   publish-release:
     needs: [create-release, build-macos]
-    if: needs.create-release.outputs.release_id != ''
+    if: needs.create-release.outputs.release_id != '' && needs.create-release.outputs.release_id != 'skip'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v7
