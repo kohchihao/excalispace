@@ -239,6 +239,8 @@ web view applies and saves.
   Apple silicon and Intel on every push; on a version tag (or Actions › Release
   › Run workflow) publishes both `.dmg` files as a GitHub release, ad-hoc
   signed and not notarised. Release text: `.github/release-notes.md`.
+- `npm run release -- <tag>` (`scripts/release.mjs`): the same release built on
+  your own Mac, with the merged pull requests added to the release text.
 
 ## Tests
 

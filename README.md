@@ -190,6 +190,18 @@ For both Apple silicon and Intel in one app:
   tags the chosen branch's latest commit and publishes a GitHub release with
   both `.dmg` files. Pushing a `v*` tag does the same.
 
+Or build it on your own Mac, from an up-to-date `main`:
+
+```sh
+npm run release -- v0.1.0-alpha.3 --notes   # only print the release notes
+npm run release -- v0.1.0-alpha.3           # test, build, upload a draft, ask, publish
+```
+
+This needs `rustup` and the [`gh` CLI](https://cli.github.com) signed in
+(`gh auth login`). It builds both `.dmg` files, and adds the pull requests
+merged since the last published release to the release text. Nothing is public
+until you answer `y` at the end.
+
 Tags with a `-` (alpha, beta) become pre-releases. The release text comes from
 `.github/release-notes.md`. The version inside the app comes from
 `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`; bump all
