@@ -22,6 +22,8 @@ const SCENE_SAVE_DELAY_MS = 500;
 const pendingSaves = new Map<Id, () => Promise<boolean>>();
 /** Saves and previews being written right now. */
 const savesRunning = new Set<Promise<boolean>>();
+/** Saves go one after the other, so an older one never lands on a newer one. */
+let lastSave: Promise<boolean> = Promise.resolve(true);
 const previewsRunning = new Set<Promise<void>>();
 
 function track<T>(running: Set<Promise<T>>, work: Promise<T>): Promise<T> {
@@ -87,6 +89,17 @@ function serialize({ elements, appState, files }: Snapshot): string {
   return JSON.stringify(data);
 }
 
+/** The file as it is, with another viewport. Null when there is none, or it can't be read. */
+function withViewport(json: string | null, { scrollX, scrollY, zoom }: AppState): string | null {
+  if (!json) return null;
+  try {
+    const data = JSON.parse(json);
+    return JSON.stringify({ ...data, appState: { ...data.appState, scrollX, scrollY, zoom } });
+  } catch {
+    return null;
+  }
+}
+
 interface Props {
   canvasId: Id;
   theme: "light" | "dark";
@@ -103,6 +116,7 @@ export function CanvasView({ canvasId, theme, zen }: Props) {
   const latest = useRef<Snapshot | null>(null);
   const savedContent = useRef<string | null>(null);
   const savedViewport = useRef<string | null>(null);
+  const mounted = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const initialData = useMemo(
@@ -123,6 +137,7 @@ export function CanvasView({ canvasId, theme, zen }: Props) {
     [canvasId],
   );
 
+  const saveAgain = useRef<() => Promise<boolean>>(async () => true);
   const write = useCallback(async (): Promise<boolean> => {
     clearTimeout(timer.current);
     pendingSaves.delete(canvasId);
@@ -134,7 +149,10 @@ export function CanvasView({ canvasId, theme, zen }: Props) {
     const contentChanged = content !== savedContent.current;
     setSaveState("saving");
     try {
-      await storage.saveScene(canvasId, serialize(snap));
+      // Loading gives elements from older files new version numbers. Someone who only
+      // looked around keeps the file's own, or sync would take that for an edit.
+      const json = contentChanged ? null : withViewport(await storage.loadScene(canvasId), snap.appState);
+      await storage.saveScene(canvasId, json ?? serialize(snap));
       savedContent.current = content;
       savedViewport.current = viewport;
       setSaveState("saved");
@@ -150,10 +168,13 @@ export function CanvasView({ canvasId, theme, zen }: Props) {
     } catch (e) {
       console.error(`Saving canvas ${canvasId} failed`, e);
       setSaveState("error");
+      // Still unsaved, so the next flush tries again and sync keeps its hands off.
+      if (mounted.current && !pendingSaves.has(canvasId)) pendingSaves.set(canvasId, saveAgain.current);
       return false;
     }
   }, [canvasId, setSaveState, touchCanvas]);
-  const save = useCallback(() => track(savesRunning, write()), [write]);
+  const save = useCallback(() => track(savesRunning, (lastSave = lastSave.then(write))), [write]);
+  saveAgain.current = save;
 
   const onChange = useCallback(
     (elements: readonly ExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
@@ -177,7 +198,13 @@ export function CanvasView({ canvasId, theme, zen }: Props) {
   );
 
   // Switching canvas (unmount) writes anything still pending.
-  useEffect(() => () => void save(), [save]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      void save();
+    };
+  }, [save]);
 
   // After the sidebar or header finishes animating, re-measure where the canvas
   // sits, so pointer positions line up exactly (see LAYOUT_SETTLED in App).

@@ -625,3 +625,47 @@ fn a_deleted_drawing_waits_in_the_trash_on_the_other_mac() {
     assert!(macs[1].data.join("sync-trash/c-0.excalidraw").exists());
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_damaged_file_is_written_again_by_a_mac_that_has_it() {
+    let (root, mut macs, mut cloud, mut dice) = pair("damaged");
+    let files = ["items/c.json", "scenes/c.excalidraw"];
+    for name in files {
+        fs::write(macs[0].dir.join(name), "").unwrap();
+    }
+    macs[0].sync();
+    macs[0].sync();
+    for name in files {
+        assert_eq!(fs::read_to_string(macs[0].dir.join(name)).unwrap(), "", "it may still be on its way");
+    }
+    macs.iter_mut().for_each(|m| m.engine.patience = std::time::Duration::ZERO);
+    settle(&mut macs, &mut cloud, &mut dice);
+    for mac in &macs {
+        assert_eq!(names(mac), ["Plan", "Untitled"]);
+        assert_eq!(mac.engine.waiting, 0);
+        for name in files {
+            assert!(!fs::read_to_string(mac.dir.join(name)).unwrap().is_empty());
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_batch_given_back_is_offered_again_at_once() {
+    let (root, mut macs, mut cloud, _) = pair("cancel");
+    macs[0].draw("c", "second");
+    macs[0].engine.round(true).unwrap();
+    macs[0].engine.round(true).unwrap();
+    for n in 0..2 {
+        cloud.carry(n, &macs[n], &mut Dice(1), true);
+    }
+    macs[1].engine.round(true).unwrap();
+    let first = macs[1].engine.take().unwrap().expect("the new drawing");
+    macs[1].engine.round(true).unwrap();
+    assert!(!macs[1].engine.has_offer(), "it is being applied");
+    macs[1].engine.cancel(first.seq);
+    macs[1].engine.round(true).unwrap();
+    assert!(macs[1].engine.has_offer());
+    assert!(macs[1].engine.commit(first.seq, &[]).is_err());
+    fs::remove_dir_all(root).unwrap();
+}

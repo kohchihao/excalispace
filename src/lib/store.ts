@@ -154,6 +154,7 @@ interface AppState {
 
 let libraryTimer: ReturnType<typeof setTimeout> | undefined;
 let libraryItemsTimer: ReturnType<typeof setTimeout> | undefined;
+let libraryItemsUnsaved = false;
 
 export const useApp = create<AppState>()((set, get) => {
   /** Apply a change made here: note what changed (for sync) and schedule a debounced write. */
@@ -304,9 +305,9 @@ export const useApp = create<AppState>()((set, get) => {
 
     moveSpace(id, direction) {
       update((lib) => {
-        const order = stepOrder(lib.spaces, id, direction);
-        if (!order) return lib;
-        return { ...lib, spaces: lib.spaces.map((s) => (s.id === id ? { ...s, order } : s)) };
+        const orders = stepOrder(lib.spaces, id, direction);
+        if (!orders) return lib;
+        return { ...lib, spaces: lib.spaces.map((s) => (orders.has(s.id) ? { ...s, order: orders.get(s.id)! } : s)) };
       });
     },
 
@@ -504,6 +505,7 @@ export const useApp = create<AppState>()((set, get) => {
 
     setLibraryItems(items) {
       set({ libraryItems: items });
+      libraryItemsUnsaved = true;
       clearTimeout(libraryItemsTimer);
       libraryItemsTimer = setTimeout(() => void flushLibraryItems(), LIBRARY_ITEMS_SAVE_DELAY_MS);
     },
@@ -527,15 +529,16 @@ export async function flushLibrary(): Promise<boolean> {
 
 /** Write the editor's shared Library now, if it changed. False if that failed. */
 export async function flushLibraryItems(): Promise<boolean> {
-  if (libraryItemsTimer === undefined) return true;
   clearTimeout(libraryItemsTimer);
-  libraryItemsTimer = undefined;
+  if (!libraryItemsUnsaved) return true;
+  libraryItemsUnsaved = false;
   const libraryItems = useApp.getState().libraryItems;
   try {
     await storage.saveLibraryItems(JSON.stringify({ type: "excalidrawlib", version: 2, source: "excalispace", libraryItems }));
     return true;
   } catch (e) {
     console.error("Saving library items failed", e);
+    libraryItemsUnsaved = true; // the next flush tries again
     return false;
   }
 }

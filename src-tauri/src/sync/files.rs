@@ -5,7 +5,7 @@
 //! files with the sync service. Elsewhere they are plain file calls.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
@@ -80,7 +80,9 @@ static TMP: AtomicU64 = AtomicU64::new(0);
 pub fn write(path: &Path, text: &str) -> io::Result<Stamp> {
     let n = TMP.fetch_add(1, Ordering::Relaxed);
     let tmp = path.with_file_name(format!(".excalispace-{}-{n}.tmp", std::process::id()));
-    fs::write(&tmp, text).inspect_err(|_| drop(fs::remove_file(&tmp)))?;
+    // On the disk before the swap, or losing power could leave an empty file.
+    let save = || fs::File::create(&tmp).and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()));
+    save().inspect_err(|_| drop(fs::remove_file(&tmp)))?;
     let mut out = Err(io::Error::other("the file could not be replaced"));
     let done = coordinated(path, true, &mut || out = fs::rename(&tmp, path));
     let _ = fs::remove_file(&tmp); // still there only if the swap failed

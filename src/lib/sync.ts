@@ -80,14 +80,12 @@ async function receive(affected: Id[]): Promise<void> {
   receiving = true;
   try {
     const open = openCanvas();
-    const hold = open && affected.includes(open) ? [open] : [];
-    if (hold.length > 0) {
-      if (isDrawing()) return;
-      // Save first: once the editor is gone, a failed save couldn't be tried again.
-      if (!(await flushScenes()) || isDrawing()) return;
-      flushSync(() => useApp.setState({ held: hold }));
+    if (open && affected.includes(open) && !(await holdEditor(open))) return;
+    if ((await bringIn()) === "needs-editor") {
+      // Only seen now that it changes what is open, for example by archiving its folder.
+      const now = openCanvas();
+      if (now && (await holdEditor(now))) await bringIn();
     }
-    await bringIn(hold);
   } catch (e) {
     console.error("Bringing in synced changes failed", e);
   } finally {
@@ -96,47 +94,68 @@ async function receive(affected: Id[]): Promise<void> {
   }
 }
 
-async function bringIn(held: Id[]): Promise<void> {
+/** Take the editor off a canvas, unless someone is drawing or it can't be saved. */
+async function holdEditor(id: Id): Promise<boolean> {
+  if (isDrawing()) return false;
+  // Save first: once the editor is gone, a failed save couldn't be tried again.
+  if (!(await flushScenes()) || isDrawing() || openCanvas() !== id) return false;
+  flushSync(() => useApp.setState({ held: [id] }));
+  return true;
+}
+
+async function bringIn(): Promise<"needs-editor" | void> {
   if (!(await flushScenes())) return;
   await settlePreviews();
   const saved = await Promise.all([flushLibrary(), flushLibraryItems()]);
   if (!saved.every(Boolean)) return;
   const { library: asked, libraryItems } = useApp.getState();
   const batch = await invoke<SyncBatch | null>("sync_take");
-  if (!batch || !asked) return;
+  if (!batch) return;
 
-  const { library, libraryItems: items } = useApp.getState();
-  const open = openCanvas();
-  const touchesOpen = [...batch.scenes.map((s) => s.id), ...batch.deletes, ...batch.starter].includes(open ?? "");
-  // The user went on while this was read. Nothing was changed yet, and it is offered again.
-  if (!library || (touchesOpen && !held.includes(open!)) || (batch.shapes && items !== libraryItems)) return;
+  let done = false;
+  try {
+    const { library, libraryItems: items, held } = useApp.getState();
+    // The user went on while this was read. Nothing was changed yet, and it is offered again.
+    if (!asked || !library || (batch.shapes && items !== libraryItems)) return;
+    const applied = applyBatch(library, asked, batch);
+    const open = openCanvas();
+    const leaves = !!open && applied.library.lastCanvasBySpace[applied.library.activeSpaceId] !== open;
+    if (open && (leaves || batch.scenes.some((s) => s.id === open)) && !held.includes(open)) return "needs-editor";
 
-  const applied = applyBatch(library, asked, batch);
-  useApp.setState({ library: applied.library, held: batch.scenes.map((s) => s.id) });
-  tellAbout(library, applied.library, batch, applied.copies, open);
-  if (batch.shapes) {
-    useApp.getState().setLibraryItems(batch.shapes);
-    showLibraryItems(batch.shapes);
+    useApp.setState({ library: applied.library, held: batch.scenes.map((s) => s.id) });
+    if (leaves && !batch.starter.includes(open)) tellItLeft(library, applied.library, open);
+    tellAboutCopies(library, batch, applied.copies);
+    if (batch.shapes) {
+      useApp.getState().setLibraryItems(batch.shapes);
+      showLibraryItems(batch.shapes);
+    }
+    const written = await Promise.all([flushLibrary(), flushLibraryItems()]);
+    if (!written.every(Boolean)) return;
+
+    done = true;
+    const replaced = await invoke<Id[]>("sync_commit", { seq: batch.seq, skipped: applied.skipped });
+    await refresh();
+    reloadThumbnails(replaced);
+  } finally {
+    if (!done) await invoke("sync_cancel", { seq: batch.seq });
   }
-  const written = await Promise.all([flushLibrary(), flushLibraryItems()]);
-  if (!written.every(Boolean)) return;
-
-  const replaced = await invoke<Id[]>("sync_commit", { seq: batch.seq, skipped: applied.skipped });
-  await refresh();
-  reloadThumbnails(replaced);
 }
 
-function tellAbout(before: Library, after: Library, batch: SyncBatch, copies: { id: Id; name: string }[], open?: Id) {
-  const nameOf = (id: Id) => before.nodes.find((n) => n.id === id)?.name ?? "";
-  if (open && batch.deletes.includes(open) && !after.nodes.some((n) => n.id === open)) {
-    useApp.getState().setView("grid");
-    showNotice({ text: `“${nameOf(open)}” was deleted on another Mac.` });
-  }
+const nameIn = (lib: Library, id: Id) => lib.nodes.find((n) => n.id === id)?.name ?? "";
+
+/** The open canvas was deleted or archived elsewhere: show the grid, not some other canvas to draw on. */
+function tellItLeft(before: Library, after: Library, id: Id) {
+  const what = after.nodes.some((n) => n.id === id) ? "archived" : "deleted";
+  useApp.getState().setView("grid");
+  showNotice({ text: `“${nameIn(before, id)}” was ${what} on another Mac.` });
+}
+
+function tellAboutCopies(before: Library, batch: SyncBatch, copies: { id: Id; name: string }[]) {
   if (copies.length === 0) return;
   const [first] = copies;
   const text =
     copies.length === 1
-      ? `“${nameOf(batch.scenes.find((s) => s.copyId === first.id)!.id)}” was changed on two Macs. Both versions are kept: this Mac's is “${first.name}”.`
+      ? `“${nameIn(before, batch.scenes.find((s) => s.copyId === first.id)!.id)}” was changed on two Macs. Both versions are kept: this Mac's is “${first.name}”.`
       : `${copies.length} canvases were changed on two Macs. This Mac's versions are kept as copies.`;
   showNotice({ text, action: { label: "Show", run: () => useApp.getState().openCanvas(first.id) } }, 15_000);
 }

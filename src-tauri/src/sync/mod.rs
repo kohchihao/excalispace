@@ -339,6 +339,15 @@ pub fn sync_take(sync: State<'_, Sync>) -> CmdResult<Option<Batch>> {
     hold(&sync.engine).as_mut().map_or(Ok(None), Engine::take)
 }
 
+/// Give back what `sync_take` returned: the user was faster, or saving failed.
+#[tauri::command(async)]
+pub fn sync_cancel(sync: State<'_, Sync>, seq: u64) {
+    if let Some(engine) = hold(&sync.engine).as_mut() {
+        engine.cancel(seq);
+    }
+    wake(&sync, Wake::Round);
+}
+
 /// Returns the canvases whose drawing was replaced.
 #[tauri::command(async)]
 pub fn sync_commit(app: AppHandle, sync: State<'_, Sync>, seq: u64, skipped: Vec<String>) -> CmdResult<Vec<String>> {

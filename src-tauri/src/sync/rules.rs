@@ -132,6 +132,13 @@ pub fn stray_of(stem: &str) -> Option<&str> {
     (end > 0).then(|| &stem[..end])
 }
 
+/// The same for `<id>-MacBook.json`, as OneDrive names them, which could be an
+/// id itself. `known` are the names beside it. Ids we make are 12 characters or
+/// more, and none starts with another and a dash.
+pub fn conflict_of<'a>(stem: &'a str, known: &std::collections::BTreeSet<String>) -> Option<&'a str> {
+    stem.match_indices('-').map(|(at, _)| &stem[..at]).find(|id| id.len() >= 12 && known.contains(*id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,5 +220,10 @@ mod tests {
         assert_eq!(stray_of("abc (Mini's conflicted copy)"), Some("abc"));
         assert_eq!(stray_of("abc.sync-conflict-2026"), Some("abc"));
         assert_eq!(stray_of(" 2"), None);
+        let known = ["V1StGXR8_Z5j", "V1StGXR8_Z5j-MacBook", "ab-defghijkl", "short"].map(String::from).into();
+        assert_eq!(conflict_of("V1StGXR8_Z5j-MacBook", &known), Some("V1StGXR8_Z5j"));
+        assert_eq!(conflict_of("ab-defghijkl-Mini-2", &known), Some("ab-defghijkl"));
+        assert_eq!(conflict_of("ab-defghijkl", &known), None);
+        assert_eq!(conflict_of("short-1", &known), None);
     }
 }

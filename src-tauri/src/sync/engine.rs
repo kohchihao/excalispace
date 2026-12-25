@@ -32,7 +32,7 @@ const SHAPES_FILE: &str = "library.excalidrawlib";
 const QUIET: Duration = Duration::from_secs(3);
 /// How long a deleted space waits for news of items still in it.
 const GRACE: Duration = Duration::from_secs(60);
-/// How long an item waits for the folder or space it is in.
+/// How long an item waits for the folder or space it is in, and a damaged file for a good one.
 const PATIENCE: Duration = Duration::from_secs(600);
 /// How long the web view has to apply an offer.
 const APPLY: Duration = Duration::from_secs(60);
@@ -46,6 +46,9 @@ pub struct Engine {
     scene_cache: BTreeMap<String, (Stamp, String)>,
     /// Changed files must keep the same stamp for two looks before they are read.
     settling: BTreeMap<PathBuf, Stamp>,
+    /// Files that are all here but make no sense, and since when.
+    broken: BTreeMap<PathBuf, (Stamp, Instant)>,
+    pub patience: Duration,
     held_items: BTreeSet<String>,
     held_scenes: BTreeSet<String>,
     held_shapes: bool,
@@ -183,6 +186,8 @@ impl Engine {
             saved,
             scene_cache: BTreeMap::new(),
             settling: BTreeMap::new(),
+            broken: BTreeMap::new(),
+            patience: PATIENCE,
             held_items: BTreeSet::new(),
             held_scenes: BTreeSet::new(),
             held_shapes: false,
@@ -307,6 +312,9 @@ impl Engine {
             .chain(shapes.iter().map(|l| dir.join(&l.name)))
             .collect();
         self.settling.retain(|path, _| still.contains(path));
+        self.broken.retain(|path, _| still.contains(path));
+        let stems = items.iter().chain(&scenes).filter_map(|l| l.name.rsplit_once('.'));
+        let known: BTreeSet<String> = stems.map(|(stem, _)| stem.to_string()).collect();
 
         let mut downloads = DOWNLOADS;
         let mut strays: Vec<(PathBuf, String)> = Vec::new();
@@ -316,8 +324,8 @@ impl Engine {
         for l in items {
             let Some(stem) = l.name.strip_suffix(".json") else { continue };
             let path = dir.join("items").join(&l.name);
-            if !is_valid_id(stem) {
-                strays.extend(rules::stray_of(stem).map(|id| (path, id.to_string())));
+            if let Some(owner) = owner(stem, &known) {
+                strays.extend(owner.map(|id| (path, id.to_string())));
                 continue;
             }
             there.insert(stem.to_string());
@@ -335,6 +343,7 @@ impl Engine {
         for (id, path, l) in to_read {
             match parse(&path).and_then(|v| serde_json::from_value::<ItemFile>(v).ok()) {
                 Some(file) => drop(self.saved.seen_items.insert(id, Seen { stamp: l.stamp, file })),
+                None if self.is_broken(&path, &l) => drop(self.saved.seen_items.remove(&id)),
                 None => {
                     self.waiting += 1;
                     self.held_items.insert(id);
@@ -347,8 +356,8 @@ impl Engine {
         for l in scenes {
             let Some(stem) = l.name.strip_suffix(".excalidraw") else { continue };
             let path = dir.join("scenes").join(&l.name);
-            if !is_valid_id(stem) {
-                strays.extend(rules::stray_of(stem).map(|id| (path, id.to_string())));
+            if let Some(owner) = owner(stem, &known) {
+                strays.extend(owner.map(|id| (path, id.to_string())));
                 continue;
             }
             there.insert(stem.to_string());
@@ -370,6 +379,7 @@ impl Engine {
                     let file = content(&v, rules::scene_hash(&v), before);
                     self.saved.seen_scenes.insert(id, Seen { stamp: l.stamp, file });
                 }
+                None if self.is_broken(&path, &l) => drop(self.saved.seen_scenes.remove(&id)),
                 None => {
                     self.waiting += 1;
                     self.held_scenes.insert(id);
@@ -378,6 +388,7 @@ impl Engine {
         }
 
         let mut found = false;
+        let mut broken_shapes = false;
         for l in shapes {
             let path = dir.join(&l.name);
             if l.name != SHAPES_FILE {
@@ -394,10 +405,11 @@ impl Engine {
                     let file = content(v, rules::shapes_hash(items), self.saved.seen_shapes.as_ref().map(|s| &s.file));
                     self.saved.seen_shapes = Some(Seen { stamp: l.stamp, file });
                 }
+                None if self.is_broken(&path, &l) => broken_shapes = true,
                 None => self.held_shapes = true,
             }
         }
-        if !found {
+        if !found || broken_shapes {
             self.saved.seen_shapes = None;
         }
 
@@ -410,6 +422,25 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    /// Whether a file that couldn't be used is damaged, not just late: all of
+    /// it is here, and it has made no sense for a long time. Then it counts as
+    /// missing, and a Mac that has the real thing writes it again.
+    fn is_broken(&mut self, path: &Path, l: &Listed) -> bool {
+        let readable = match files::read(path) {
+            Ok(_) => true,
+            Err(e) => e.kind() == io::ErrorKind::InvalidData, // not even text
+        };
+        if l.elsewhere || !readable {
+            self.broken.remove(path);
+            return false;
+        }
+        let known = self.broken.entry(path.to_path_buf()).or_insert((l.stamp, Instant::now()));
+        if known.0 != l.stamp {
+            *known = (l.stamp, Instant::now());
+        }
+        known.1.elapsed() >= self.patience
     }
 
     fn is_ready(&mut self, path: &Path, l: &Listed, now: bool, downloads: &mut usize) -> bool {
@@ -865,7 +896,7 @@ impl Engine {
                 let mut v = rules::merge(&entry.v, &mark.v);
                 rules::bump(&mut v, OUTSIDE);
                 puts.insert(file.space.clone(), ItemFile { v, deleted: false, gone: BTreeMap::new(), ..mark.clone() });
-            } else if nothing_else && self.has_waited(format!("item {id}"), PATIENCE, false) {
+            } else if nothing_else && self.has_waited(format!("item {id}"), self.patience, false) {
                 // What it needs never came. Better at the top level than nowhere.
                 offer.items.insert(id, file);
             }
@@ -914,7 +945,9 @@ impl Engine {
 
     /// Whether a file is still as it was when compared. If not, the next round decides again.
     fn is_as_seen(&mut self, path: &Path, seen: Option<Stamp>) -> bool {
-        let same = files::stamp(path).ok() == seen;
+        let now = files::stamp(path).ok();
+        let damaged = now.is_some() && now == self.broken.get(path).map(|(stamp, _)| *stamp);
+        let same = now == seen || (seen.is_none() && damaged);
         self.again |= !same;
         same
     }
@@ -1056,6 +1089,13 @@ impl Engine {
         Ok(Some(batch))
     }
 
+    /// The web view won't apply the batch it took. It is offered again.
+    pub fn cancel(&mut self, seq: u64) {
+        if self.out.take_if(|(s, _, _)| *s == seq).is_some() {
+            self.again = true;
+        }
+    }
+
     /// The web view has applied a batch and saved the library. Replace the
     /// drawings and remember what this Mac now holds. `skipped` items had been
     /// changed here in the meantime. Returns the drawings that were replaced.
@@ -1175,6 +1215,16 @@ fn hash_at(path: &Path) -> Option<String> {
 /// "Plan" → "Plan (copy)". Keep in step with `conflictName` in src/lib/applySync.ts.
 fn copy_name(value: &Value) -> String {
     format!("{} (copy)", value.get("name").and_then(Value::as_str).unwrap_or("Untitled"))
+}
+
+/// `None` for a file that is what its name says. Else it was put there by the
+/// sync service, beside the inner id if that can be told.
+fn owner<'a>(stem: &'a str, known: &BTreeSet<String>) -> Option<Option<&'a str>> {
+    if is_valid_id(stem) {
+        rules::conflict_of(stem, known).map(Some)
+    } else {
+        Some(rules::stray_of(stem))
+    }
 }
 
 /// Start the download of files that aren't on this Mac side by side, then

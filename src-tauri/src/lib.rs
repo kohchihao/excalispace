@@ -145,6 +145,7 @@ pub fn run() {
             sync::sync_reveal,
             sync::sync_take,
             sync::sync_commit,
+            sync::sync_cancel,
             sync::sync_flush,
         ])
         .build(tauri::generate_context!())

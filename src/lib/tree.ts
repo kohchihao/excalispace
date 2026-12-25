@@ -280,8 +280,11 @@ export function copyName(name: string, taken: Iterable<string>): string {
   for (let i = 2; ; i++) if (!used.has(`${base} ${i}`)) return `${base} ${i}`;
 }
 
-/** New order key moving one item a step left (-1) or right (1) in its list, or null at the end. */
-export function stepOrder<T extends { id: string; order: string }>(items: T[], id: string, direction: 1 | -1): string | null {
+/**
+ * New order keys that move one item a step left (-1) or right (1) in its list,
+ * or null at the end. Neighbours that shared a key may get new ones too.
+ */
+export function stepOrder<T extends { id: string; order: string }>(items: T[], id: string, direction: 1 | -1): Map<Id, string> | null {
   const list = sortByOrder(items);
   const at = list.findIndex((x) => x.id === id);
   if (at < 0) return null;
@@ -289,5 +292,6 @@ export function stepOrder<T extends { id: string; order: string }>(items: T[], i
   const target = at + direction;
   if (target < 0 || target >= list.length) return null;
   // Slot between others[target - 1] and others[target].
-  return orderAt(others, target);
+  const { order, moved } = makeRoom(others, target);
+  return moved.set(id, order);
 }
