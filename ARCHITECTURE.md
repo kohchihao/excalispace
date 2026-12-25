@@ -67,6 +67,7 @@ command. `main.rs` only calls `run()`.
 | `search.rs` | Words inside drawings (text and frame names), cached per file by modification time. |
 | `export.rs` | Export All Canvases into a dated folder, Show Data Folder. |
 | `canvas_actions.rs` | Show in Finder, save a PNG through a save panel, the close button's unsaved dot. |
+| `sync/` | Keeps the library in step with a folder in iCloud Drive or elsewhere. See [Sync](#sync). |
 | `menu.rs` | The menu bar. Each app item's id is a `CommandId`. |
 | `theme.rs` | Keeps View › Theme ticks and the native window appearance in step with the web view's choice. |
 | `window_state.rs` | Remembers the window frame in `window-state.json`; only restores it if it fits a connected screen. |
@@ -151,7 +152,8 @@ anything. There are two adapters:
 - `tauriStorage`: `invoke` calls to `storage.rs` and `search.rs`.
 - `browserStorage`: localStorage, for `npm run dev` in a plain browser.
 
-A sync backend would be a third adapter.
+Sync is not an adapter. It works beside the storage: the app always reads and
+writes its own data folder, and the Rust side keeps a shared folder in step.
 
 ## Data flow
 
@@ -173,7 +175,9 @@ A sync backend would be a third adapter.
 6. `documentEdited.ts` mirrors `saveState` into the macOS close button's dot.
 
 Pending saves are flushed on canvas switch (unmount), on ⌘S, before Export or
-Copy into Dev, and in `onCloseRequested`. After that flush Tauri closes the
+Copy into Dev, on ⌘Q and in `onCloseRequested`. ⌘Q is our own menu item
+(`menu.rs`, `lib/quit.ts`), because the system's Quit ends the app without
+closing the window. After that flush Tauri closes the
 window by calling `destroy()` from the web view, so the capability file must
 allow `core:window:allow-destroy`; without it the close button does nothing.
 
@@ -190,6 +194,55 @@ Right-click menus are built at click time as native Tauri menus
 (`showContextMenu` in `src/lib/contextMenu.ts`, entries from `nodeMenus.ts`).
 In a plain browser, or if the native one fails, the same entries draw as an
 HTML menu (`components/Menu.tsx`).
+
+### Sync
+
+Rust compares, the web view applies. `library.json` keeps exactly one writer,
+the web view, so nothing Rust learns can race with an edit.
+
+```
+data folder  <->  sync/engine.rs  <->  iCloud Drive/Excalispace/
+                       |                  items/<id>.json          one per space, folder, canvas
+                  "sync-offer"            scenes/<id>.excalidraw
+                       v                  library.excalidrawlib
+                  lib/sync.ts             excalispace.json         format version
+```
+
+1. A thread (`sync/mod.rs`) runs a round every 2 s. The engine reads both
+   sides, hashing only files whose date or size changed, and writes what is
+   newer here to the folder: drawings first, then the items that name them.
+2. What is newer there becomes an *offer*, announced with `sync-offer` until it
+   is taken.
+3. `receive` in `lib/sync.ts` waits for a pause if the open canvas is affected,
+   saves everything, takes the editor off that canvas (`held` in the store) and
+   calls `sync_take`. `applyBatch` merges the result into the library, which is
+   saved before `sync_commit` lets Rust replace the drawings.
+
+**What is newer** is decided by counters, not dates. Every synced file carries a
+clock: for each Mac, how many changes of its own went into this version. If one
+clock covers the other, that side is newer; if neither does, both changed. Then
+a drawing is kept twice, and for an item the later `changedAt` wins. Hashes
+alone can't tell: when two Macs edit offline and iCloud silently picks one file,
+the losing Mac sees a file it never had, and would take it for a plain update.
+
+**Deletions are statements, not absences.** `stampChanges` (`lib/syncFields.ts`)
+runs on every library change; it stamps `changedAt` and lists deleted ids in
+`library.deleted`. The engine turns those into items marked `deleted`. A file
+that is merely missing, from a half-finished download or someone tidying in
+Finder, is written again.
+
+**Changes that are fine alone can clash together** (a folder moved into another
+on each Mac makes a loop). `repairLibrary` (`lib/repair.ts`) settles these the
+same way on every Mac.
+
+iCloud details are in `sync/files.rs`: reads and writes go through
+`NSFileCoordinator`, files that aren't downloaded are noticed without opening
+them, and conflict copies such as `x 2.json` are taken in and removed.
+
+`sync/simulation.rs` plays random stories of two Macs and an iCloud that
+reorders, drops and duplicates, and checks that both end up the same and no
+stroke is lost. A failing story prints its seed:
+`SYNC_SEED=<n> cargo test two_macs`. `SYNC_STORIES=<n>` plays more.
 
 ### Import
 
@@ -244,10 +297,12 @@ web view applies and saves.
 
 - TypeScript (Vitest, `npm test`): `*.test.ts` beside the code they test. Pure
   logic only: tree, import and export plans, scene repair, theme, prefs,
-  colours, layout, swipe, window chrome, delete wording, button layout.
+  colours, layout, swipe, window chrome, delete wording, button layout, and for
+  sync: change stamps, repair, applying a batch.
 - Rust (`cargo test` in `src-tauri`, after `npm run build`): id checks, atomic
   writes, backups, variant rules and the Dev copy, import scanning, search,
-  export paths, PNG names, window state, theme mapping, traffic-light maths.
+  export paths, PNG names, window state, theme mapping, traffic-light maths, and
+  sync (see [Sync](#sync)).
 
 No test drives the real window; Mac-only behaviour (vibrancy, traffic lights,
 Keychain, native menus) is checked by hand on a Mac.

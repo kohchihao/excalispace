@@ -4,6 +4,7 @@ mod import;
 mod menu;
 mod search;
 mod storage;
+mod sync;
 mod theme;
 mod variant;
 mod window_chrome;
@@ -34,6 +35,12 @@ fn js_log(level: String, message: String) {
     }
 }
 
+/// The end of ⌘Q, once the web view has saved (`quitApp` in src/lib/quit.ts).
+#[tauri::command]
+fn quit(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -49,6 +56,7 @@ pub fn run() {
             }
             // Reopen at the size and place it had last time.
             window_state::restore(app.handle());
+            sync::start(app.handle());
             let menu = menu::build(app.handle())?;
             app.set_menu(menu)?;
 
@@ -77,6 +85,14 @@ pub fn run() {
                     let _ = theme::apply(app, choice);
                 }
                 let _ = app.emit("menu", id.to_string());
+                if id == "quit" {
+                    // The web view saves, then calls `quit`. Don't wait for ever if it can't.
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_secs(6));
+                        app.exit(0);
+                    });
+                }
             }
         })
         .on_window_event(|window, event| match event {
@@ -90,6 +106,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             js_log,
+            quit,
             window_style,
             window_chrome::traffic_lights,
             canvas_actions::reveal_canvas,
@@ -121,11 +138,19 @@ pub fn run() {
             export::export_canvases,
             export::reveal_data_folder,
             export::reveal_last_export,
+            sync::sync_status,
+            sync::sync_pick,
+            sync::sync_connect,
+            sync::sync_stop,
+            sync::sync_reveal,
+            sync::sync_take,
+            sync::sync_commit,
+            sync::sync_flush,
         ])
         .build(tauri::generate_context!())
         .expect("error while starting Excalispace")
         .run(|app, event| {
-            // ⌘Q quits without closing the window first; remember its frame here too.
+            // Quitting doesn't close the window first; remember its frame here too.
             if let tauri::RunEvent::ExitRequested { .. } = event {
                 window_state::save(app);
             }

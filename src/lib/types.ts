@@ -11,6 +11,8 @@ export interface Space {
   color: string;
   /** Fractional index key; sort ascending. */
   order: string;
+  /** When its name, look or place last changed; set by stampChanges (syncFields.ts). */
+  changedAt?: number;
 }
 
 export type NodeKind = "folder" | "canvas";
@@ -28,6 +30,8 @@ export interface LibraryNode {
   archivedAt?: number;
   createdAt: number;
   updatedAt: number;
+  /** When its name, place, pin or archive state last changed; set by stampChanges (syncFields.ts). */
+  changedAt?: number;
   /** Folders only: whether the folder is collapsed in the sidebar. */
   collapsed?: boolean;
   /** Where an imported canvas came from (filled in by the importer in M3). */
@@ -41,6 +45,11 @@ export interface Library {
   activeSpaceId: Id;
   /** The canvas each space last showed, so switching spaces returns to it. */
   lastCanvasBySpace: Record<Id, Id>;
+  /**
+   * Spaces, folders and canvases deleted here, and when. Sync only passes on
+   * deletions listed here; anything else missing is put back.
+   */
+  deleted?: Record<Id, number>;
 }
 
 /** "dirty": edited, not yet written (the Mac close button shows a dot). */

@@ -19,10 +19,50 @@ import type { Id } from "../lib/types";
 const SCENE_SAVE_DELAY_MS = 500;
 
 /** Saves that haven't been written yet, so they can be flushed before the window closes. */
-const pendingSaves = new Map<Id, () => Promise<void>>();
+const pendingSaves = new Map<Id, () => Promise<boolean>>();
+/** Saves and previews being written right now. */
+const savesRunning = new Set<Promise<boolean>>();
+const previewsRunning = new Set<Promise<void>>();
 
-export async function flushScenes(): Promise<void> {
-  await Promise.all([...pendingSaves.values()].map((save) => save()));
+function track<T>(running: Set<Promise<T>>, work: Promise<T>): Promise<T> {
+  running.add(work);
+  void work.finally(() => running.delete(work));
+  return work;
+}
+
+/** Write every pending drawing, and wait for the ones on their way. False if one failed. */
+export async function flushScenes(): Promise<boolean> {
+  for (const save of [...pendingSaves.values()]) void save();
+  const results = await Promise.all(savesRunning);
+  return results.every(Boolean);
+}
+
+/** Wait until no preview is being written, so an old one can't land on a new drawing. */
+export async function settlePreviews(): Promise<void> {
+  await Promise.all(previewsRunning);
+}
+
+let editor: ExcalidrawImperativeAPI | null = null;
+let lastEditAt = -Infinity;
+let pointerDown = false;
+window.addEventListener("pointerdown", () => (pointerDown = true), true);
+for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => (pointerDown = false), true);
+window.addEventListener("blur", () => (pointerDown = false));
+
+/** Pauses this long count as done with a stroke, and with a text that was left open. */
+const DRAWING_PAUSE_MS = 3000;
+const TYPING_PAUSE_MS = 60_000;
+
+/** Someone is in the middle of drawing or typing on the open canvas. */
+export function isDrawing(): boolean {
+  if (!editor) return false;
+  const typing = editor.getAppState().editingTextElement !== null;
+  return pointerDown || performance.now() - lastEditAt < (typing ? TYPING_PAUSE_MS : DRAWING_PAUSE_MS);
+}
+
+/** Show another set of shapes in the open editor's Library sidebar. */
+export function showLibraryItems(items: readonly unknown[]): void {
+  void editor?.updateLibrary({ libraryItems: items as LibraryItems, merge: false });
 }
 
 interface Snapshot {
@@ -83,14 +123,14 @@ export function CanvasView({ canvasId, theme, zen }: Props) {
     [canvasId],
   );
 
-  const save = useCallback(async () => {
+  const write = useCallback(async (): Promise<boolean> => {
     clearTimeout(timer.current);
     pendingSaves.delete(canvasId);
     const snap = latest.current;
-    if (!snap) return;
+    if (!snap) return true;
     const content = contentSignature(snap);
     const viewport = viewportSignature(snap);
-    if (content === savedContent.current && viewport === savedViewport.current) return;
+    if (content === savedContent.current && viewport === savedViewport.current) return true;
     const contentChanged = content !== savedContent.current;
     setSaveState("saving");
     try {
@@ -101,13 +141,19 @@ export function CanvasView({ canvasId, theme, zen }: Props) {
       if (contentChanged) {
         touchCanvas(canvasId);
         // The preview is a nice-to-have; a failure here shouldn't mark the save as failed.
-        void writeThumbnail(canvasId, snap).catch((e) => console.warn("Thumbnail failed", e));
+        void track(
+          previewsRunning,
+          writeThumbnail(canvasId, snap).catch((e) => console.warn("Thumbnail failed", e)),
+        );
       }
+      return true;
     } catch (e) {
       console.error(`Saving canvas ${canvasId} failed`, e);
       setSaveState("error");
+      return false;
     }
   }, [canvasId, setSaveState, touchCanvas]);
+  const save = useCallback(() => track(savesRunning, write()), [write]);
 
   const onChange = useCallback(
     (elements: readonly ExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
@@ -122,6 +168,7 @@ export function CanvasView({ canvasId, theme, zen }: Props) {
       // Panning and zooming alone are saved when you leave the canvas, not on every frame.
       pendingSaves.set(canvasId, save);
       if (contentSignature(snap) === savedContent.current) return;
+      lastEditAt = performance.now();
       if (useApp.getState().saveState !== "dirty") setSaveState("dirty");
       clearTimeout(timer.current);
       timer.current = setTimeout(() => void save(), SCENE_SAVE_DELAY_MS);
@@ -138,12 +185,15 @@ export function CanvasView({ canvasId, theme, zen }: Props) {
   useEffect(() => {
     const onSettled = () => api.current?.refresh();
     window.addEventListener(LAYOUT_SETTLED, onSettled);
-    return () => window.removeEventListener(LAYOUT_SETTLED, onSettled);
+    return () => {
+      window.removeEventListener(LAYOUT_SETTLED, onSettled);
+      if (editor === api.current) editor = null;
+    };
   }, []);
 
   return (
     <Excalidraw
-      excalidrawAPI={(a) => (api.current = a)}
+      excalidrawAPI={(a) => (editor = api.current = a)}
       initialData={initialData}
       onChange={onChange}
       onLibraryChange={(items) => useApp.getState().setLibraryItems(items)}

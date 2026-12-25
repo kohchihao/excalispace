@@ -183,3 +183,25 @@ describe("deletesOpenCanvas", () => {
     expect(deletesOpenCanvas(nodes, undefined, "c2")).toBe(false);
   });
 });
+
+describe("equal order keys (two Macs added items while apart)", () => {
+  const tied = [
+    node("a", "canvas", null, "a0"),
+    node("b", "canvas", null, "a0"),
+    node("c", "canvas", null, "a0"),
+    node("d", "canvas", null, "a1"),
+    node("e", "canvas", null, "a2"),
+  ];
+  it("sort by id", () => {
+    expect(names([tied[2], tied[1], tied[0]], null)).toEqual(["a", "b", "c"]);
+  });
+  it("make room for an item dropped between them", () => {
+    const out = placeNode(tied, "e", { spaceId: "s1", parentId: null, beforeId: "b" });
+    expect(names(out, null)).toEqual(["a", "e", "b", "c", "d"]);
+  });
+  it("don't break duplicating or stepping", () => {
+    const copy = node("copy", "canvas", null, orderAfter(tied, "a"));
+    expect(names([...tied, copy], null)).toEqual(["a", "b", "c", "copy", "d", "e"]);
+    expect(() => stepOrder(tied, "c", -1)).not.toThrow();
+  });
+});

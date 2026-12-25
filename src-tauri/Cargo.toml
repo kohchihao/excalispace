@@ -14,7 +14,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["macos-private-api"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# float_roundtrip: sync reads and writes drawings, and must not shift a coordinate.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 base64 = "0.22"
 tauri-plugin-dialog = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
@@ -26,4 +27,7 @@ tokio = { version = "1", features = ["time"] }
 window-vibrancy = "0.6"
 # Measuring the traffic lights (src/window_chrome.rs).
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
+# File coordination in iCloud Drive (src/sync/files.rs).
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "NSError", "NSFileCoordinator", "NSGeometry", "NSString", "NSURL"] }

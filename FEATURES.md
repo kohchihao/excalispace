@@ -26,6 +26,7 @@ Conventions used below:
 | A dialog or alert | `src/components/ConfirmDialog.tsx` |
 | Import | `src/views/ImportDialog.tsx`, `src/lib/importer.ts`, `src/lib/importPlan.ts`, `src-tauri/src/import.rs` |
 | Colours, theme, look | `src/styles.css`, `src/lib/theme.ts`, `src/lib/prefs.ts` |
+| Sync between Macs | `src/lib/sync.ts`, `src-tauri/src/sync/` |
 | Dev vs release | `src-tauri/src/variant.rs`, `src-tauri/tauri.dev.conf.json` |
 | Release builds | `.github/workflows/release.yml`, `.github/release-notes.md` |
 
@@ -52,9 +53,28 @@ Conventions used below:
 | `library.prev.json` and daily backups (10 kept) | Rust `storage.rs` | `save_library`, `daily_backup`, `BACKUP_DAYS` |
 | Editor Library items shared by all canvases | `src/lib/store.ts` (`setLibraryItems`, 800 ms), `CanvasView` (`onLibraryChange`), Rust `storage.rs` (`save_library_items`) | |
 | Ids, space colour order, chip letter | `src/lib/ids.ts` | `newId`, `SPACE_COLORS`, `iconFor` |
-| Keep each space pointed at a live canvas | `src/lib/store.ts` | `fixActiveCanvases` |
+| Keep each space pointed at a live canvas | `src/lib/repair.ts` | `fixActiveCanvases` |
 
 Test: `src/lib/tree.test.ts`; Rust `storage.rs` tests (ids, dates, backups, atomic write).
+
+## Sync between Macs
+
+| Feature | Where | Start from |
+| --- | --- | --- |
+| Settings › Sync, first connection, wording | `src/views/SyncSettings.tsx`, `src/lib/syncCopy.ts` | `SyncSettings`, `planCopy` |
+| Receive changes; keep the editor off a file being replaced | `src/lib/sync.ts`, `src/components/CanvasView.tsx` | `receive`, `held`, `isDrawing` |
+| Merge arrived changes into the library | `src/lib/applySync.ts` | `applyBatch` |
+| Note what changed and what was deleted | `src/lib/syncFields.ts` | `stampChanges` |
+| Fix folder loops, missing parents and spaces | `src/lib/repair.ts` | `repairLibrary` |
+| Thread, commands, folder choice, backup before the first sync | Rust `sync/mod.rs` | `start`, `sync_pick`, `sync_connect` |
+| Compare both sides, offer, take, commit | Rust `sync/engine.rs` | `Engine::round`, `take`, `commit` |
+| Which version is newer; names of copies | Rust `sync/rules.rs` | `compare`, `merge`, `copy_id` |
+| iCloud file access | Rust `sync/files.rs` | `list`, `read`, `write` |
+| Which fields sync (keep both in step) | `src/lib/syncFields.ts`, Rust `sync/local.rs` | `nodeFields`, `node_value` |
+| ⌘Q saves and syncs before quitting | `src/lib/quit.ts`, Rust `menu.rs`, `lib.rs` | `quitApp`, `quit` |
+
+Test: `src/lib/syncFields.test.ts`, `repair.test.ts`, `applySync.test.ts`; Rust
+`sync/` tests, with random two-Mac stories in `sync/simulation.rs`.
 
 ## Canvas editor
 
@@ -185,7 +205,7 @@ key, a line in `commandForKey`. Menu ids that aren't in `COMMANDS` are ignored.
 | Arc-card alert: scrim, one row of buttons, Return/Esc, focus return | `src/components/ConfirmDialog.tsx` | `ConfirmDialog`, `layoutButtons` |
 | Delete confirmation for canvas, folder, space (Archive offered as default) | `src/components/DeleteConfirm.tsx`, `src/lib/deleteCopy.ts` | `DeleteConfirm`, `deleteCopy` |
 | Delete itself; deleting the open canvas shows the grid | `src/lib/store.ts`, `src/lib/tree.ts` | `deleteNode`, `deletesOpenCanvas`, `deleteSpace` |
-| Settings window (⌘,): General, Appearance | `src/views/Settings.tsx` | `Settings`, `General`, `Appearance` |
+| Settings window (⌘,): General, Sync, Appearance | `src/views/Settings.tsx`, `src/views/SyncSettings.tsx` | `Settings`, `General`, `SyncSettings`, `Appearance` |
 
 Test: `src/components/ConfirmDialog.test.ts`, `src/lib/deleteCopy.test.ts`.
 

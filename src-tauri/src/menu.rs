@@ -30,7 +30,7 @@ pub const COMMANDS: &[&str] = &[
     "toggle-sidebar", "focus-mode", "jump", "move-to", "toggle-grid", "import",
     "next-space", "prev-space", "export-all", "reveal-data",
     "theme-light", "theme-dark", "theme-system", "copy-real-into-dev",
-    "settings", "duplicate-canvas", "show-in-finder", "export-png", "archive-canvas", "delete-canvas", "new-space",
+    "settings", "duplicate-canvas", "show-in-finder", "export-png", "archive-canvas", "delete-canvas", "new-space", "quit",
     "space-1", "space-2", "space-3", "space-4", "space-5", "space-6", "space-7", "space-8", "space-9",
 ];
 
@@ -45,6 +45,19 @@ fn item<R: Runtime>(app: &AppHandle<R>, id: &str, label: &str, accel: &str) -> t
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     // Start from the platform default (app, Edit with copy/paste, Window, …) and add ours.
     let menu = Menu::default(app)?;
+
+    // The system's own Quit ends the app at once, without the save that closing
+    // the window does. Ours asks the web view to save first.
+    for submenu in menu.items()?.iter().filter_map(|k| k.as_submenu().cloned()) {
+        for entry in submenu.items()? {
+            let MenuItemKind::Predefined(p) = &entry else { continue };
+            let text = p.text()?.replace('&', "");
+            if text.starts_with("Quit") {
+                submenu.remove(p)?;
+                submenu.append(&item(app, "quit", &text, "CmdOrCtrl+Q")?)?;
+            }
+        }
+    }
 
     let new_canvas = item(app, "new-canvas", "New Canvas", "CmdOrCtrl+N")?;
     let new_folder = item(app, "new-folder", "New Folder", "CmdOrCtrl+Shift+N")?;

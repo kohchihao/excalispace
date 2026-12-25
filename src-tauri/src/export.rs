@@ -91,7 +91,7 @@ pub fn export_canvases(app: AppHandle, dest: String, date: String, entries: Vec<
 }
 
 /// Open a folder in Finder (or the system file manager).
-fn reveal(path: &Path) -> CmdResult<()> {
+pub(crate) fn reveal(path: &Path) -> CmdResult<()> {
     #[cfg(target_os = "macos")]
     let program = "open";
     #[cfg(target_os = "windows")]

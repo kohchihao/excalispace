@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CanvasView, flushScenes } from "./components/CanvasView";
 import { DeleteConfirm } from "./components/DeleteConfirm";
 import { ContextMenuHost } from "./components/Menu";
+import { EmptyState } from "./components/EmptyState";
 import { SpaceEditor } from "./components/SpaceEditor";
 import { Header } from "./components/Header";
 import { Icon, SidebarIcon } from "./components/icons";
@@ -14,7 +15,8 @@ import { trackDocumentEdited } from "./lib/documentEdited";
 import { commandForKey, runCommand, setSaveNowHandler } from "./lib/commands";
 import { useDrag } from "./lib/drag";
 import { hideNotice, useNotice } from "./lib/notice";
-import { flushLibrary, useApp } from "./lib/store";
+import { flushLibrary, flushLibraryItems, useApp } from "./lib/store";
+import { startSync, syncBeforeClosing, useSync } from "./lib/sync";
 import { isLayoutTransition, LAYOUT_SETTLED, layoutFor } from "./lib/layout";
 import { initNativeTheme, useTheme } from "./lib/theme";
 import { ArchiveView } from "./views/ArchiveView";
@@ -26,7 +28,9 @@ import { Welcome } from "./views/Welcome";
 import { usePrefs } from "./lib/prefs";
 
 const flushAll = async () => {
-  await Promise.all([flushScenes(), flushLibrary()]);
+  await flushScenes();
+  // After the drawings, which note in the library when they were edited.
+  await Promise.all([flushLibrary(), flushLibraryItems()]);
 };
 
 export function App() {
@@ -35,13 +39,16 @@ export function App() {
   const sidebarHidden = useApp((s) => s.sidebarHidden);
   const focusMode = useApp((s) => s.focusMode);
   const view = useApp((s) => s.view);
+  const held = useApp((s) => s.held);
+  const undrawn = useSync((s) => s.undrawn);
+  const place = useSync((s) => s.place);
   // View › Theme: Light, Dark, or follow the Mac (the default).
   const theme = useTheme();
   const tint = usePrefs((s) => s.tint);
   const darkCanvas = usePrefs((s) => s.darkCanvas);
 
   useEffect(() => {
-    void useApp.getState().init();
+    void useApp.getState().init().then(startSync);
     initNativeTheme();
     setSaveNowHandler(flushAll);
 
@@ -77,6 +84,7 @@ export function App() {
       // Write pending changes before the window closes.
       const unclose = getCurrentWindow().onCloseRequested(async () => {
         await flushAll();
+        await syncBeforeClosing();
       });
       cleanups.push(() => void unlisten.then((f) => f()), () => void unclose.then((f) => f()));
     } else {
@@ -95,9 +103,9 @@ export function App() {
   if (loadError) return <div className="fatal">Couldn't open your library: {loadError}</div>;
   if (!library) return null;
 
+  const { sidebarOpen, headerShown } = layoutFor(sidebarHidden, focusMode);
   const canvasId = library.lastCanvasBySpace[library.activeSpaceId];
   const canvas = library.nodes.find((n) => n.id === canvasId);
-  const { sidebarOpen, headerShown } = layoutFor(sidebarHidden, focusMode);
   const spaceColor = library.spaces.find((s) => s.id === library.activeSpaceId)?.color;
   const isMac = document.documentElement.classList.contains("is-mac");
 
@@ -144,7 +152,9 @@ export function App() {
           <ArchiveView />
         ) : (
           <div className="editor">
-            {canvas ? (
+            {canvas && held.includes(canvas.id) ? null : canvas && undrawn.includes(canvas.id) ? (
+              <EmptyState glyph="canvas" text={`The drawing is on its way from ${place}.`} />
+            ) : canvas ? (
               <CanvasView key={canvas.id} canvasId={canvas.id} theme={darkCanvas ? theme : "light"} zen={focusMode} />
             ) : (
               <EmptySpace />

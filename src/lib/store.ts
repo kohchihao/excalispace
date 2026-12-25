@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import { iconFor, newId, SPACE_COLORS } from "./ids";
+import { fixActiveCanvases, newSpace, repairLibrary } from "./repair";
 import { setSpaceColor as recolorSpace } from "./spaces";
 import { storage } from "./storage";
+import { stampChanges } from "./syncFields";
 import { ensureThumbnail } from "./thumbnails";
 import {
   ancestorsOf,
@@ -23,24 +25,9 @@ import type { Id, Library, LibraryNode, SaveState, Space } from "./types";
 const LIBRARY_SAVE_DELAY_MS = 300;
 const LIBRARY_ITEMS_SAVE_DELAY_MS = 800;
 
-
-/** Point each space at a canvas that still exists and isn't archived. */
-function fixActiveCanvases(lib: Library): Library {
-  const lastCanvasBySpace = { ...lib.lastCanvasBySpace };
-  for (const space of lib.spaces) {
-    const current = lastCanvasBySpace[space.id];
-    if (current && lib.nodes.some((n) => n.id === current) && !isHidden(lib.nodes, current)) continue;
-    const fallback = canvasesInOrder(lib.nodes, space.id)[0];
-    if (fallback) lastCanvasBySpace[space.id] = fallback.id;
-    else delete lastCanvasBySpace[space.id];
-  }
-  return { ...lib, lastCanvasBySpace };
-}
-
-
 function defaultLibrary(): Library {
   const now = Date.now();
-  const space: Space = { id: newId(), name: "Personal", icon: "P", color: SPACE_COLORS[0], order: "a0" };
+  const space = newSpace("Personal");
   const canvas: LibraryNode = {
     id: newId(),
     spaceId: space.id,
@@ -71,7 +58,7 @@ export interface SearchOptions {
 }
 /** The New Space popover, or editing an existing space in it. */
 export type SpaceEditor = { mode: "new" } | { mode: "edit"; spaceId: Id };
-export type SettingsPane = "general" | "appearance";
+export type SettingsPane = "general" | "sync" | "appearance";
 /**
  * Where new canvases go: the folder last clicked in the sidebar (or the space
  * root), or the folder of the canvas last opened. `clicked` marks a folder the
@@ -89,6 +76,8 @@ interface AppState {
   libraryItems: readonly unknown[];
   /** Canvas previews as data: URLs; null = looked, none yet. */
   thumbnails: Record<Id, string | null>;
+  /** Canvases whose file sync is replacing right now; the editor stays off them. */
+  held: readonly Id[];
   view: MainView;
   jump: Jump | null;
   loadError: string | null;
@@ -167,11 +156,11 @@ let libraryTimer: ReturnType<typeof setTimeout> | undefined;
 let libraryItemsTimer: ReturnType<typeof setTimeout> | undefined;
 
 export const useApp = create<AppState>()((set, get) => {
-  /** Apply a change to the library and schedule a debounced write. */
+  /** Apply a change made here: note what changed (for sync) and schedule a debounced write. */
   const update = (fn: (lib: Library) => Library) => {
     const lib = get().library;
     if (!lib) return;
-    set({ library: fn(lib) });
+    set({ library: stampChanges(lib, fn(lib), Date.now()) });
     clearTimeout(libraryTimer);
     libraryTimer = setTimeout(() => void flushLibrary(), LIBRARY_SAVE_DELAY_MS);
   };
@@ -217,6 +206,7 @@ export const useApp = create<AppState>()((set, get) => {
     library: null,
     libraryItems: [],
     thumbnails: {},
+    held: [],
     view: "canvas",
     jump: null,
     loadError: null,
@@ -241,7 +231,7 @@ export const useApp = create<AppState>()((set, get) => {
           set({ libraryItems: parsed.libraryItems ?? parsed.library ?? [] });
         }
         if (loaded) {
-          set({ library: loaded });
+          set({ library: repairLibrary(loaded) });
         } else {
           // First launch: a fresh library, and the welcome window over it.
           const lib = defaultLibrary();
@@ -515,24 +505,37 @@ export const useApp = create<AppState>()((set, get) => {
     setLibraryItems(items) {
       set({ libraryItems: items });
       clearTimeout(libraryItemsTimer);
-      libraryItemsTimer = setTimeout(() => {
-        const json = JSON.stringify({ type: "excalidrawlib", version: 2, source: "excalispace", libraryItems: items });
-        void storage.saveLibraryItems(json).catch((e) => console.error("Saving library items failed", e));
-      }, LIBRARY_ITEMS_SAVE_DELAY_MS);
+      libraryItemsTimer = setTimeout(() => void flushLibraryItems(), LIBRARY_ITEMS_SAVE_DELAY_MS);
     },
   };
 });
 
-/** Write the library now (used by the debounce and before the window closes). */
-export async function flushLibrary(): Promise<void> {
+/** Write the library now (used by the debounce and before the window closes). False if that failed. */
+export async function flushLibrary(): Promise<boolean> {
   clearTimeout(libraryTimer);
   const lib = useApp.getState().library;
-  if (!lib) return;
+  if (!lib) return false;
   try {
     await storage.saveLibrary(lib);
+    return true;
   } catch (e) {
     console.error("Saving library failed", e);
     useApp.getState().setSaveState("error");
+    return false;
   }
 }
 
+/** Write the editor's shared Library now, if it changed. False if that failed. */
+export async function flushLibraryItems(): Promise<boolean> {
+  if (libraryItemsTimer === undefined) return true;
+  clearTimeout(libraryItemsTimer);
+  libraryItemsTimer = undefined;
+  const libraryItems = useApp.getState().libraryItems;
+  try {
+    await storage.saveLibraryItems(JSON.stringify({ type: "excalidrawlib", version: 2, source: "excalispace", libraryItems }));
+    return true;
+  } catch (e) {
+    console.error("Saving library items failed", e);
+    return false;
+  }
+}

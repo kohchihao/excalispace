@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Shown when macOS asks whether the app may use iCloud Drive or another cloud folder. -->
+  <key>NSFileProviderDomainUsageDescription</key>
+  <string>Excalispace keeps your canvases in step between your Macs through a folder there.</string>
+</dict>
+</plist>

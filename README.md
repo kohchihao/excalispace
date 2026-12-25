@@ -79,8 +79,10 @@ replacing the app. Your drawings stay where they are (see
   [Moving off Excalidraw+](#moving-off-excalidraw)).
 - **Export:** Export All Canvases… copies every canvas into a dated folder as
   `Space / Folder / Canvas.excalidraw`. Export as PNG… saves one canvas.
-- **Settings** (⌘,): General (library location, backups, Excalidraw+ key) and
-  Appearance (Light, Dark or Auto; window tint; dark canvas in dark mode).
+- **Sync** between your Macs through iCloud Drive or another shared folder (see
+  [Sync between Macs](#sync-between-macs)).
+- **Settings** (⌘,): General (library location, backups, Excalidraw+ key), Sync
+  and Appearance (Light, Dark or Auto; window tint; dark canvas in dark mode).
   View › Theme also switches Light, Dark and Match System.
 - **Welcome** window on the first launch, with a shortcut to Import.
 - **Native Mac window:** translucent sidebar, traffic lights on the same row as
@@ -122,6 +124,37 @@ Canvas › Import… (or **Import…** on an empty space, or **Import from Excal
 A preview step shows what will be created before anything is written. You can
 stop an import partway; what was written so far stays consistent.
 
+## Sync between Macs
+
+1. Install Excalispace on each Mac, signed in to the same Apple Account with
+   iCloud Drive on.
+2. On the Mac that has your drawings, open **Settings › Sync** and click
+   **Use iCloud Drive…**. If macOS asks, allow Excalispace to use the folder.
+3. Do the same on the other Mac. Its library is combined with the one in
+   iCloud Drive; an untouched first-launch library makes way for it.
+
+**Choose Folder…** does the same through Dropbox, Google Drive or any other
+folder all your Macs share. How soon a change arrives is up to that service.
+
+What to expect:
+
+- Each Mac keeps its whole library, so everything works offline.
+- Spaces, folders, canvases, drawings and the editor's Library sync. What is
+  open, collapsed or scrolled where stays with each Mac, and so do Settings.
+- If a **drawing** was changed on two Macs before they caught up, both versions
+  are kept, one of them as "Name (copy)". For a **name, place, pin or archive**
+  the newer change wins.
+- Deleting a canvas deletes it on every Mac, unless its drawing was changed on
+  another Mac meanwhile. Other Macs keep a deleted drawing for 30 days in
+  `sync-trash` in the data folder.
+- When a change arrives for the canvas you have open, the editor waits for a
+  pause in your drawing, then reloads it. Its undo history starts over.
+- Don't tidy the `Excalispace` folder in iCloud Drive by hand: files you delete
+  there come back. Delete in the app instead.
+- **Stop Syncing…** leaves both the library on this Mac and the folder as they are.
+
+A copy of the library is put in `backups/before-sync-<date>` before the first sync.
+
 ## Where your data lives
 
 Settings › General › Show in Finder (or Canvas › Show Data Folder) opens it.
@@ -135,7 +168,13 @@ Settings › General › Show in Finder (or Canvas › Show Data Folder) opens i
   backups/library.prev.json      library.json as it was before the last save
   backups/library-<date>.json    one copy a day, the newest 10 kept
   window-state.json              window size and place
+  sync.json                      only with sync on: the folder and what was last synced
+  sync-trash/                    drawings deleted on another Mac, kept 30 days
 ```
+
+With sync on, `iCloud Drive/Excalispace` holds a second copy in a layout made for
+syncing: `items/<id>.json`, one per space, folder and canvas, `scenes/` and
+`library.excalidrawlib`.
 
 A canvas you never drew on has no scene file yet. The theme and Appearance
 switches are kept in the web view's local storage, not in this folder.
@@ -201,8 +240,12 @@ three together.
 - The Excalidraw+ importer follows the public API docs
   (https://plus.excalidraw.com/docs/api) and was tested against a stand-in
   server, not a real Excalidraw+ workspace.
-- No sync between Macs. The `StorageAdapter` in `src/lib/storage.ts` is where
-  a sync backend would go.
+- Sync is new. It is tested with simulated Macs and with two copies of the app
+  sharing a folder on Linux, not yet with two real Macs and iCloud.
+- Sync isn't live co-editing: two people drawing on one canvas at the same time
+  end up with two versions.
+- Quitting from the Dock, or logging out, can lose the last half second of
+  drawing. ⌘Q and the close button save first.
 - No auto-update.
 - Screenshots in `docs/screenshots/` were taken on Linux during earlier
   milestones and show the older look, not the current Mac look.
