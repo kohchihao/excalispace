@@ -81,14 +81,20 @@ pub fn write(path: &Path, text: &str) -> io::Result<Stamp> {
     let n = TMP.fetch_add(1, Ordering::Relaxed);
     let tmp = path.with_file_name(format!(".excalispace-{}-{n}.tmp", std::process::id()));
     // On the disk before the swap, or losing power could leave an empty file.
-    let save = || fs::File::create(&tmp).and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()));
-    save().inspect_err(|_| drop(fs::remove_file(&tmp)))?;
+    let save = || {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()
+    };
+    // Its stamp is taken before the swap too: right after it, the file at
+    // `path` can already be another Mac's.
+    let ours = save().and_then(|()| stamp(&tmp)).inspect_err(|_| drop(fs::remove_file(&tmp)))?;
     let mut out = Err(io::Error::other("the file could not be replaced"));
     let done = coordinated(path, true, &mut || out = fs::rename(&tmp, path));
     let _ = fs::remove_file(&tmp); // still there only if the swap failed
     done?;
     out?;
-    stamp(path)
+    Ok(ours)
 }
 
 pub fn remove(path: &Path) -> io::Result<()> {

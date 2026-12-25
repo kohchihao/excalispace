@@ -279,7 +279,7 @@ pub fn sync_connect(app: AppHandle, sync: State<'_, Sync>) -> CmdResult<()> {
 
 /// Copy the library to `backups/before-sync-<date>`.
 fn back_up(data: &Path) -> CmdResult<()> {
-    let _guard = storage::lock();
+    // Without the lock, as copying can take a while: every file is swapped in whole.
     let backups = data.join("backups");
     let base = format!("before-sync-{}", storage::today());
     let dir = (1..)
@@ -355,7 +355,7 @@ pub fn sync_commit(app: AppHandle, sync: State<'_, Sync>, seq: u64, skipped: Vec
     let current = engine.as_mut().ok_or("sync is off")?;
     let replaced = current.commit(seq, &skipped);
     // Know which drawings are still missing before an editor opens on one.
-    let trouble = current.round(false).err();
+    let trouble = current.quick_round().err();
     publish(&app, &sync, describe(engine.as_ref(), trouble));
     drop(engine);
     wake(&sync, Wake::Round);

@@ -10,6 +10,7 @@ import { showNotice } from "./notice";
 import { repairScene } from "./scene";
 import { storage } from "./storage";
 import { useApp } from "./store";
+import { isOnItsWay } from "./sync";
 import { copyName, orderAfter } from "./tree";
 import type { Id, LibraryNode } from "./types";
 
@@ -18,7 +19,7 @@ const nodeById = (id: Id) => useApp.getState().library?.nodes.find((n) => n.id =
 /** Copy a canvas next to the original as "Name copy", and open the copy. */
 export async function duplicateCanvas(id: Id): Promise<void> {
   const node = nodeById(id);
-  if (!node || node.kind !== "canvas") return;
+  if (!node || node.kind !== "canvas" || isOnItsWay(id)) return;
   await flushPending();
   const copyId = newId();
   try {
@@ -57,6 +58,7 @@ export async function revealCanvas(id: Id): Promise<void> {
     showNotice({ text: "Show in Finder works in the desktop app.", tone: "error" });
     return;
   }
+  if (isOnItsWay(id)) return;
   await flushPending();
   await invoke("reveal_canvas", { id }).catch((e) => showNotice({ text: String(e), tone: "error" }));
 }
@@ -64,7 +66,7 @@ export async function revealCanvas(id: Id): Promise<void> {
 /** Render a canvas to PNG (2× scale, with its background) and ask where to save it. */
 export async function exportCanvasPng(id: Id): Promise<void> {
   const node = nodeById(id);
-  if (!node || node.kind !== "canvas") return;
+  if (!node || node.kind !== "canvas" || isOnItsWay(id)) return;
   await flushPending();
   try {
     const json = await storage.loadScene(id);

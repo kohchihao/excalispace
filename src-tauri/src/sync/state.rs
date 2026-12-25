@@ -71,6 +71,10 @@ pub struct Content {
     pub hash: String,
     #[serde(default)]
     pub updated_at: i64,
+    /// Another app saved it, without a clock. It gets one once this Mac holds
+    /// it, or a Mac that connects later would work out a different one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bare: bool,
 }
 
 /// A file as last read. It isn't read again until its stamp changes, so files

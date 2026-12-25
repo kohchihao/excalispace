@@ -2,7 +2,7 @@ import { flushSync } from "react-dom";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
-import { flushScenes, isDrawing, settlePreviews, showLibraryItems } from "../components/CanvasView";
+import { drawnSince, flushScenes, isDrawing, settlePreviews, showLibraryItems } from "../components/CanvasView";
 import { applyBatch, type SyncBatch } from "./applySync";
 import { showNotice } from "./notice";
 import { flushLibrary, flushLibraryItems, useApp } from "./store";
@@ -77,15 +77,11 @@ let receiving = false;
 
 async function receive(affected: Id[]): Promise<void> {
   if (receiving) return;
+  const open = openCanvas();
+  if (open && affected.includes(open) && isDrawing()) return;
   receiving = true;
   try {
-    const open = openCanvas();
-    if (open && affected.includes(open) && !(await holdEditor(open))) return;
-    if ((await bringIn()) === "needs-editor") {
-      // Only seen now that it changes what is open, for example by archiving its folder.
-      const now = openCanvas();
-      if (now && (await holdEditor(now))) await bringIn();
-    }
+    await bringIn();
   } catch (e) {
     console.error("Bringing in synced changes failed", e);
   } finally {
@@ -99,31 +95,40 @@ async function holdEditor(id: Id): Promise<boolean> {
   if (isDrawing()) return false;
   // Save first: once the editor is gone, a failed save couldn't be tried again.
   if (!(await flushScenes()) || isDrawing() || openCanvas() !== id) return false;
+  await settlePreviews();
   flushSync(() => useApp.setState({ held: [id] }));
   return true;
 }
 
-async function bringIn(): Promise<"needs-editor" | void> {
+async function bringIn(): Promise<void> {
   if (!(await flushScenes())) return;
   await settlePreviews();
-  const saved = await Promise.all([flushLibrary(), flushLibraryItems()]);
-  if (!saved.every(Boolean)) return;
+  // The library exactly as it is being saved: an edit made from here on is newer than the batch.
   const { library: asked, libraryItems } = useApp.getState();
+  const askedAt = performance.now();
+  const saved = await Promise.all([flushLibrary(), flushLibraryItems()]);
+  if (!asked || !saved.every(Boolean)) return;
   const batch = await invoke<SyncBatch | null>("sync_take");
   if (!batch) return;
 
   let done = false;
   try {
-    const { library, libraryItems: items, held } = useApp.getState();
+    /** The canvas the editor must leave, if the batch replaces its drawing or opens another. */
+    const touched = () => {
+      const [library, open] = [useApp.getState().library!, openCanvas()];
+      const applied = applyBatch(library, asked, batch);
+      const leaves = !!open && applied.library.lastCanvasBySpace[applied.library.activeSpaceId] !== open;
+      return { library, open, applied, leaves, editor: leaves || batch.scenes.some((s) => s.id === open) ? open : undefined };
+    };
+    const { editor } = touched();
     // The user went on while this was read. Nothing was changed yet, and it is offered again.
-    if (!asked || !library || (batch.shapes && items !== libraryItems)) return;
-    const applied = applyBatch(library, asked, batch);
-    const open = openCanvas();
-    const leaves = !!open && applied.library.lastCanvasBySpace[applied.library.activeSpaceId] !== open;
-    if (open && (leaves || batch.scenes.some((s) => s.id === open)) && !held.includes(open)) return "needs-editor";
+    if (editor && (drawnSince(askedAt) || !(await holdEditor(editor)) || drawnSince(askedAt))) return;
+    // Again, as saving took a moment. From here to the new state nothing waits.
+    const { library, open, applied, leaves, editor: now } = touched();
+    if (now !== editor || (batch.shapes && useApp.getState().libraryItems !== libraryItems)) return;
 
     useApp.setState({ library: applied.library, held: batch.scenes.map((s) => s.id) });
-    if (leaves && !batch.starter.includes(open)) tellItLeft(library, applied.library, open);
+    if (open && leaves && !batch.starter.includes(open)) tellItLeft(library, applied.library, open);
     tellAboutCopies(library, batch, applied.copies);
     if (batch.shapes) {
       useApp.getState().setLibraryItems(batch.shapes);
@@ -167,6 +172,14 @@ function reloadThumbnails(ids: Id[]) {
     thumbnails: Object.fromEntries(Object.entries(s.thumbnails).filter(([id]) => !shown.includes(id))),
   }));
   for (const id of shown) useApp.getState().loadThumbnail(id);
+}
+
+/** Says so and returns true when a canvas's drawing hasn't arrived, so there is nothing to work on yet. */
+export function isOnItsWay(id: Id): boolean {
+  const { undrawn, place } = useSync.getState();
+  if (!undrawn.includes(id)) return false;
+  showNotice({ text: `This drawing is still on its way from ${place}. Try again once it is here.` });
+  return true;
 }
 
 /** One line on how sync is doing, for Settings. */

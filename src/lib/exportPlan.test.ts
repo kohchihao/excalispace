@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exportPlan, safeName } from "./exportPlan";
+import { exportPlan, exportSummary, safeName } from "./exportPlan";
 import type { Library, LibraryNode } from "./types";
 
 const node = (p: Partial<LibraryNode> & Pick<LibraryNode, "id" | "kind" | "name">): LibraryNode => ({
@@ -38,5 +38,15 @@ describe("exportPlan", () => {
       { id: "c2", path: ["Work", "Clients", "acme (2).excalidraw"] },
       { id: "c3", path: ["Work", "Archive", "Old.excalidraw"] },
     ]);
+  });
+});
+
+describe("exportSummary", () => {
+  it("tells empty canvases from drawings that haven't arrived", () => {
+    expect(exportSummary({ exported: 1, empty: 0 }, 0, "")).toBe("Exported 1 canvas.");
+    expect(exportSummary({ exported: 2, empty: 1 }, 0, "")).toBe("Exported 2 canvases (1 empty canvas left out).");
+    expect(exportSummary({ exported: 12, empty: 41 }, 40, "iCloud Drive")).toBe(
+      "Exported 12 canvases (1 empty canvas left out). 40 drawings are still on the way from iCloud Drive and not in this export.",
+    );
   });
 });

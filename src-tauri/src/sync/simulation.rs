@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::time::Duration;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -52,7 +53,8 @@ impl Mac {
                        "name": "Untitled", "order": "a0", "createdAt": 0, "updatedAt": 0}],
         });
         fs::write(data.join("library.json"), library.to_string()).unwrap();
-        let engine = Engine::connect(&data, &dir, name.to_string(), String::new()).unwrap();
+        let mut engine = Engine::connect(&data, &dir, name.to_string(), String::new()).unwrap();
+        engine.grace = Duration::ZERO;
         Self { data, dir, engine, online: true }
     }
 
@@ -157,6 +159,7 @@ impl Mac {
     fn restart(&mut self) {
         let saved = super::state::Saved::load(&self.data).unwrap();
         self.engine = Engine::new(&self.data, saved);
+        self.engine.grace = Duration::ZERO;
     }
 
     /// What `applyBatch` in src/lib/applySync.ts does.
@@ -638,7 +641,7 @@ fn a_damaged_file_is_written_again_by_a_mac_that_has_it() {
     for name in files {
         assert_eq!(fs::read_to_string(macs[0].dir.join(name)).unwrap(), "", "it may still be on its way");
     }
-    macs.iter_mut().for_each(|m| m.engine.patience = std::time::Duration::ZERO);
+    macs.iter_mut().for_each(|m| m.engine.patience = Duration::ZERO);
     settle(&mut macs, &mut cloud, &mut dice);
     for mac in &macs {
         assert_eq!(names(mac), ["Plan", "Untitled"]);
@@ -667,5 +670,78 @@ fn a_batch_given_back_is_offered_again_at_once() {
     macs[1].engine.round(true).unwrap();
     assert!(macs[1].engine.has_offer());
     assert!(macs[1].engine.commit(first.seq, &[]).is_err());
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// The canvas as another app would save it: no clock, one more shape.
+fn save_elsewhere(mac: &Mac, file: &str, shape: &str) {
+    let elements = json!([{"id": "first", "version": 1}, {"id": shape, "version": 1}]);
+    fs::write(mac.dir.join("scenes").join(file), json!({"elements": elements, "appState": {}}).to_string()).unwrap();
+}
+
+#[test]
+fn a_conflict_file_from_another_app_never_replaces_an_edit() {
+    let (root, mut macs, mut cloud, mut dice) = pair("conflict-file");
+    macs[1].draw("c", "stroke");
+    settle(&mut macs, &mut cloud, &mut dice);
+    save_elsewhere(&macs[0], "c (conflicted copy).excalidraw", "outside");
+    settle(&mut macs, &mut cloud, &mut dice);
+    for mac in &macs {
+        assert!(mac.scene("c").unwrap().to_string().contains("stroke"));
+        assert_eq!(names(mac), ["Plan", "Plan (copy)", "Untitled"]);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_drawing_from_another_app_gets_a_clock() {
+    let (root, mut macs, mut cloud, mut dice) = pair("bare");
+    save_elsewhere(&macs[0], "c.excalidraw", "outside");
+    settle(&mut macs, &mut cloud, &mut dice);
+    let v = &read_json(&macs[1].dir.join("scenes/c.excalidraw")).unwrap()["excalispace"]["v"];
+    assert!(v["mini"].is_u64() && v["outside"].is_u64(), "{v}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn trouble_with_the_folder_takes_back_the_offer_and_keeps_what_is_undrawn() {
+    let (root, mut macs, mut cloud, _) = pair("trouble");
+    macs[0].draw("c", "second");
+    macs[0].engine.round(true).unwrap();
+    for n in 0..2 {
+        cloud.carry(n, &macs[n], &mut Dice(1), true);
+    }
+    macs[1].engine.round(true).unwrap();
+    assert!(macs[1].engine.has_offer());
+    fs::rename(&macs[1].dir, root.join("away")).unwrap();
+    assert!(macs[1].engine.round(true).is_err());
+    assert!(!macs[1].engine.has_offer());
+    // Starting without the folder, with a drawing that never arrived.
+    fs::remove_file(macs[1].data.join("scenes/c.excalidraw")).unwrap();
+    macs[1].restart();
+    assert_eq!(macs[1].engine.undrawn, ["c"]);
+    assert!(macs[1].engine.round(true).is_err());
+    assert_eq!(macs[1].engine.undrawn, ["c"]);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn quitting_does_not_settle_a_deleted_space_early() {
+    let (root, mut macs, mut cloud, mut dice) = pair("early");
+    let mut library = macs[0].library();
+    library["spaces"].as_array_mut().unwrap().push(json!({"id": "s2", "name": "Work", "icon": "W", "color": "#fff", "order": "a2"}));
+    library["nodes"].as_array_mut().unwrap().iter_mut().find(|n| n["id"] == "c").unwrap()["spaceId"] = "s2".into();
+    macs[0].save(&library);
+    settle(&mut macs, &mut cloud, &mut dice);
+    // The canvas moves out and the space goes, but only the second news has arrived.
+    library["spaces"].as_array_mut().unwrap().retain(|s| s["id"] != "s2");
+    library["nodes"].as_array_mut().unwrap().iter_mut().find(|n| n["id"] == "c").unwrap()["spaceId"] = "s-mini".into();
+    library["deleted"] = json!({"s2": 9});
+    macs[0].save(&library);
+    macs[0].engine.round(true).unwrap();
+    fs::copy(macs[0].dir.join("items/s2.json"), macs[1].dir.join("items/s2.json")).unwrap();
+    macs[1].engine.grace = Duration::from_secs(60);
+    macs[1].engine.round(true).unwrap();
+    assert_eq!(read_json(&macs[1].dir.join("items/s2.json")).unwrap()["deleted"], true);
     fs::remove_dir_all(root).unwrap();
 }

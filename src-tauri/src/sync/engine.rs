@@ -49,6 +49,9 @@ pub struct Engine {
     /// Files that are all here but make no sense, and since when.
     broken: BTreeMap<PathBuf, (Stamp, Instant)>,
     pub patience: Duration,
+    pub grace: Duration,
+    /// How many files this round may still download.
+    downloads: usize,
     held_items: BTreeSet<String>,
     held_scenes: BTreeSet<String>,
     held_shapes: bool,
@@ -172,7 +175,7 @@ fn content(file: &Value, hash: String, before: Option<&Content>) -> Content {
         v
     });
     let now = || SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-    Content { v, hash, updated_at: updated_at.unwrap_or_else(now) }
+    Content { v, hash, updated_at: updated_at.unwrap_or_else(now), bare: own_clock(file).is_none() }
 }
 
 fn is_valid_id(id: &str) -> bool {
@@ -181,6 +184,12 @@ fn is_valid_id(id: &str) -> bool {
 
 impl Engine {
     pub fn new(data: &Path, saved: Saved) -> Self {
+        // Known before the first round, so the editor never opens on one of these.
+        let undrawn = |(id, s): (&String, &Seen<ItemFile>)| {
+            let missing = !data.join("scenes").join(format!("{id}.excalidraw")).exists();
+            (s.file.drawn && !s.file.deleted && missing).then(|| id.clone())
+        };
+        let undrawn = saved.seen_items.iter().filter_map(undrawn).collect();
         Self {
             data: data.to_path_buf(),
             saved,
@@ -188,6 +197,8 @@ impl Engine {
             settling: BTreeMap::new(),
             broken: BTreeMap::new(),
             patience: PATIENCE,
+            grace: GRACE,
+            downloads: DOWNLOADS,
             held_items: BTreeSet::new(),
             held_scenes: BTreeSet::new(),
             held_shapes: false,
@@ -198,7 +209,7 @@ impl Engine {
             out: None,
             seq: 0,
             waiting: 0,
-            undrawn: Vec::new(),
+            undrawn,
             again: true,
         }
     }
@@ -243,6 +254,25 @@ impl Engine {
     /// Compare, and write what is newer here. `now` skips the waits that let
     /// files and drawings settle (used when quitting).
     pub fn round(&mut self, now: bool) -> Result<(), String> {
+        self.downloads = DOWNLOADS;
+        self.run(now)
+    }
+
+    /// A round that only uses what is already on this Mac, for when the user is waiting.
+    pub fn quick_round(&mut self) -> Result<(), String> {
+        self.downloads = 0;
+        self.run(false)
+    }
+
+    fn run(&mut self, now: bool) -> Result<(), String> {
+        let result = self.compare_and_write(now);
+        if result.is_err() {
+            self.offer = Offer::default(); // it couldn't be applied now
+        }
+        result
+    }
+
+    fn compare_and_write(&mut self, now: bool) -> Result<(), String> {
         self.again = false;
         if let Some((_, since, _)) = &self.out {
             if since.elapsed() < APPLY {
@@ -250,11 +280,9 @@ impl Engine {
             }
             self.out = None;
         }
-        let local = {
-            let _guard = storage::lock();
-            local::read(&self.data, &mut self.scene_cache)
-        };
-        let Some(mut local) = local else { return Ok(()) };
+        // Without the lock: every file is swapped in whole, and a save mustn't
+        // wait until a large library has been read.
+        let Some(mut local) = local::read(&self.data, &mut self.scene_cache) else { return Ok(()) };
         self.leave_out_starter(&mut local);
         self.scan(now).map_err(|e| trouble(&e))?;
         if self.is_rolled_back() {
@@ -263,7 +291,7 @@ impl Engine {
             self.saved.me = new_name();
         }
         let before = (self.saved.items.clone(), self.saved.scenes.clone(), self.saved.shapes.clone());
-        let puts = self.compare(&local, now);
+        let puts = self.compare(&local);
         let changed = before != (self.saved.items.clone(), self.saved.scenes.clone(), self.saved.shapes.clone());
         if changed || !puts.is_empty() {
             self.saved.store(&self.data)?;
@@ -316,7 +344,6 @@ impl Engine {
         let stems = items.iter().chain(&scenes).filter_map(|l| l.name.rsplit_once('.'));
         let known: BTreeSet<String> = stems.map(|(stem, _)| stem.to_string()).collect();
 
-        let mut downloads = DOWNLOADS;
         let mut strays: Vec<(PathBuf, String)> = Vec::new();
 
         let mut there = BTreeSet::new();
@@ -332,7 +359,7 @@ impl Engine {
             if self.saved.seen_items.get(stem).is_some_and(|s| s.stamp == l.stamp) {
                 continue;
             }
-            if self.is_ready(&path, &l, now, &mut downloads) {
+            if self.is_ready(&path, &l, now) {
                 to_read.push((stem.to_string(), path, l));
             } else {
                 self.held_items.insert(stem.to_string());
@@ -364,7 +391,7 @@ impl Engine {
             if self.saved.seen_scenes.get(stem).is_some_and(|s| s.stamp == l.stamp) {
                 continue;
             }
-            if self.is_ready(&path, &l, now, &mut downloads) {
+            if self.is_ready(&path, &l, now) {
                 to_read.push((stem.to_string(), path, l));
             } else {
                 self.held_scenes.insert(stem.to_string());
@@ -399,7 +426,7 @@ impl Engine {
             if self.saved.seen_shapes.as_ref().is_some_and(|s| s.stamp == l.stamp) {
                 continue;
             }
-            let file = self.is_ready(&path, &l, now, &mut downloads).then(|| parse(&path)).flatten();
+            let file = self.is_ready(&path, &l, now).then(|| parse(&path)).flatten();
             match file.as_ref().and_then(|v| Some((v, v.get("libraryItems")?.as_array()?))) {
                 Some((v, items)) => {
                     let file = content(v, rules::shapes_hash(items), self.saved.seen_shapes.as_ref().map(|s| &s.file));
@@ -443,18 +470,18 @@ impl Engine {
         known.1.elapsed() >= self.patience
     }
 
-    fn is_ready(&mut self, path: &Path, l: &Listed, now: bool, downloads: &mut usize) -> bool {
+    fn is_ready(&mut self, path: &Path, l: &Listed, now: bool) -> bool {
         if !now && self.settling.insert(path.to_path_buf(), l.stamp) != Some(l.stamp) {
             self.again = true;
             return false;
         }
         if l.elsewhere {
-            if *downloads == 0 {
+            if self.downloads == 0 {
                 self.waiting += 1;
                 self.again = true;
                 return false;
             }
-            *downloads -= 1;
+            self.downloads -= 1;
         }
         true
     }
@@ -522,7 +549,9 @@ impl Engine {
             let hash = rules::scene_hash(&value);
             let main = self.saved.seen_scenes.get(id).map(|s| s.file.clone());
             let extra = content(&value, hash, main.as_ref());
-            match main.as_ref().map(|m| (rules::compare(&extra.v, &m.v), m.hash == extra.hash)) {
+            // Without a clock of its own nothing says it is newer, so it is kept beside the other.
+            let order = |m: &Content| if extra.bare { Order::Apart } else { rules::compare(&extra.v, &m.v) };
+            match main.as_ref().map(|m| (order(m), m.hash == extra.hash)) {
                 Some((Order::Same | Order::Older, _)) | Some((_, true)) => {}
                 None | Some((Order::Newer, _)) => {
                     files::write(&self.scene_path(id), &value.to_string())?;
@@ -564,12 +593,12 @@ impl Engine {
     // ----- Deciding -----
 
     /// Whether `key` has been in the same position for `long`.
-    fn has_waited(&mut self, key: String, long: Duration, now: bool) -> bool {
+    fn has_waited(&mut self, key: String, long: Duration) -> bool {
         self.still_waiting.insert(key.clone());
-        now || self.first_seen.entry(key).or_insert_with(Instant::now).elapsed() >= long
+        self.first_seen.entry(key).or_insert_with(Instant::now).elapsed() >= long
     }
 
-    fn compare(&mut self, local: &Local, now: bool) -> Vec<Put> {
+    fn compare(&mut self, local: &Local) -> Vec<Put> {
         let mut puts = Vec::new();
         let mut offer = Offer::default();
         let me = self.saved.me.clone();
@@ -693,7 +722,7 @@ impl Engine {
         }
 
         self.still_waiting.clear();
-        self.settle_deletions(local, &mut offer, &mut put_items, now);
+        self.settle_deletions(local, &mut offer, &mut put_items);
         self.hold_back_early_items(local, &mut offer, &mut put_items);
         self.first_seen.retain(|key, _| self.still_waiting.contains(key));
 
@@ -744,7 +773,7 @@ impl Engine {
             let entry = self.saved.scenes.get_mut(&id).expect("noted above");
             if scene.hash == theirs.hash {
                 entry.v = rules::merge(&entry.v, &theirs.v);
-                if entry.v != theirs.v {
+                if entry.v != theirs.v || theirs.bare {
                     puts.push(Put::Scene(id));
                 }
                 continue;
@@ -774,7 +803,7 @@ impl Engine {
                     let entry = self.saved.shapes.as_mut().expect("noted above");
                     if *hash == theirs.hash {
                         entry.v = rules::merge(&entry.v, &theirs.v);
-                        if entry.v != theirs.v {
+                        if entry.v != theirs.v || theirs.bare {
                             puts.push(Put::Shapes(items.clone()));
                         }
                     } else {
@@ -803,7 +832,7 @@ impl Engine {
 
     /// Deleting a space or folder deletes what is in it, but those marks can
     /// arrive later, or something may have been added to it here meanwhile.
-    fn settle_deletions(&mut self, local: &Local, offer: &mut Offer, puts: &mut BTreeMap<String, ItemFile>, now: bool) {
+    fn settle_deletions(&mut self, local: &Local, offer: &mut Offer, puts: &mut BTreeMap<String, ItemFile>) {
         // Folders before spaces: what a held-back folder keeps is still in its space.
         let mut ids: Vec<(bool, String)> =
             offer.deletes.keys().filter_map(|id| Some((local::is_space(&local.items.get(id)?.value), id.clone()))).collect();
@@ -841,7 +870,7 @@ impl Engine {
                     continue; // what is left in a deleted folder moves to the top level (repairLibrary)
                 }
                 offer.deletes.remove(id);
-                if self.has_waited(format!("space {id}"), GRACE, now) {
+                if self.has_waited(format!("space {id}"), self.grace) {
                     let me = self.saved.me.clone();
                     let entry = self.saved.items.get_mut(id).expect("it is here");
                     entry.v = rules::merge(&entry.v, &mark.v);
@@ -896,7 +925,7 @@ impl Engine {
                 let mut v = rules::merge(&entry.v, &mark.v);
                 rules::bump(&mut v, OUTSIDE);
                 puts.insert(file.space.clone(), ItemFile { v, deleted: false, gone: BTreeMap::new(), ..mark.clone() });
-            } else if nothing_else && self.has_waited(format!("item {id}"), self.patience, false) {
+            } else if nothing_else && self.has_waited(format!("item {id}"), self.patience) {
                 // What it needs never came. Better at the top level than nowhere.
                 offer.items.insert(id, file);
             }
@@ -970,7 +999,7 @@ impl Engine {
                         let mut file = local::shapes_file(&items);
                         file["excalispace"] = json!({"v": v});
                         let stamp = files::write(&path, &file.to_string())?;
-                        let file = Content { v, hash: rules::shapes_hash(&items), updated_at: 0 };
+                        let file = Content { v, hash: rules::shapes_hash(&items), updated_at: 0, bare: false };
                         self.saved.seen_shapes = Some(Seen { stamp, file });
                     }
                 }
@@ -1013,7 +1042,7 @@ impl Engine {
         let seen = self.saved.seen_scenes.get(id).map(|s| s.stamp);
         if self.is_as_seen(&self.scene_path(id), seen) {
             let stamp = files::write(&self.scene_path(id), &scene.to_string())?;
-            let file = Content { v: entry.v, hash: entry.hash, updated_at };
+            let file = Content { v: entry.v, hash: entry.hash, updated_at, bare: false };
             self.saved.seen_scenes.insert(id.to_string(), Seen { stamp, file });
         }
         Ok(())
@@ -1026,7 +1055,7 @@ impl Engine {
     /// copied to a new file first.
     pub fn take(&mut self) -> Result<Option<Batch>, String> {
         self.out = None;
-        self.round(false)?;
+        self.quick_round()?;
         let mut offer = std::mem::take(&mut self.offer);
         let mut scenes = Vec::new();
         let mut skip = Vec::new();

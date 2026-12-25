@@ -1,8 +1,9 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { exportPlan } from "./exportPlan";
+import { exportPlan, exportSummary } from "./exportPlan";
 import { showNotice } from "./notice";
 import { useApp } from "./store";
+import { useSync } from "./sync";
 
 interface ExportResult {
   folder: string;
@@ -31,10 +32,12 @@ export async function exportAll(flush: () => Promise<void>) {
   try {
     await flush();
     const entries = exportPlan(library);
+    const { undrawn, place } = useSync.getState();
+    const missing = entries.filter((e) => undrawn.includes(e.id)).length;
     const result = await invoke<ExportResult>("export_canvases", { dest, date: localDate(), entries });
-    const empty = result.empty > 0 ? ` (${result.empty} empty ${result.empty === 1 ? "canvas" : "canvases"} left out)` : "";
     showNotice({
-      text: `Exported ${result.exported} ${result.exported === 1 ? "canvas" : "canvases"}${empty}.`,
+      text: exportSummary(result, missing, place),
+      tone: missing > 0 ? "error" : "info",
       action: { label: "Show folder", run: () => void invoke("reveal_last_export") },
     });
   } catch (e) {

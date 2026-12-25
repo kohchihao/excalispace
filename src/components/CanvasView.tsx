@@ -62,6 +62,9 @@ export function isDrawing(): boolean {
   return pointerDown || performance.now() - lastEditAt < (typing ? TYPING_PAUSE_MS : DRAWING_PAUSE_MS);
 }
 
+/** Something was drawn after `time` (performance.now). */
+export const drawnSince = (time: number) => lastEditAt > time;
+
 /** Show another set of shapes in the open editor's Library sidebar. */
 export function showLibraryItems(items: readonly unknown[]): void {
   void editor?.updateLibrary({ libraryItems: items as LibraryItems, merge: false });
@@ -151,8 +154,9 @@ export function CanvasView({ canvasId, theme, zen }: Props) {
     try {
       // Loading gives elements from older files new version numbers. Someone who only
       // looked around keeps the file's own, or sync would take that for an edit.
-      const json = contentChanged ? null : withViewport(await storage.loadScene(canvasId), snap.appState);
-      await storage.saveScene(canvasId, json ?? serialize(snap));
+      // And a canvas nobody drew on stays without a file.
+      const json = contentChanged ? serialize(snap) : withViewport(await storage.loadScene(canvasId), snap.appState);
+      if (json) await storage.saveScene(canvasId, json);
       savedContent.current = content;
       savedViewport.current = viewport;
       setSaveState("saved");
